@@ -223,7 +223,7 @@ export function verifyWithMATLAB(b: AntennaBundle): VerifyResult {
   msp.curves = msp.curves.map(c => ({ ...c, values: c.values.map(v => Number((v * (1 + (rnd() - 0.5) * 0.09)).toFixed(2))) }));
 
   const log = [
-    `>> aneean_verify('${b.shape.split(",")[0].toLowerCase()}', ${b.freqGhz})`,
+    `>> novaa_verify('${b.shape.split(",")[0].toLowerCase()}', ${b.freqGhz})`,
     "",
     "MATLAB R2024b — Antenna Toolbox + RF Toolbox",
     "Loading antenna geometry from AI model .............. done",

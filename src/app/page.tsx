@@ -8,7 +8,7 @@ import {
   Radio, Upload, FileText, Image as ImageIcon, FileCode, Brain, Zap, Activity, BarChart3,
   Download, Play, Terminal, Sparkles, FolderOpen, CheckCircle2,
   Antenna, Waves, TrendingUp, Bot, Send, RefreshCw, Save,
-  FileUp, Eye, Code2, GitBranch, KeyRound
+  FileUp, Eye, Code2, GitBranch, KeyRound, Cpu
 } from "lucide-react";
 import ModelClubPanel from "@/components/ModelClubPanel";
 import GitHubPanel from "@/components/GitHubPanel";
@@ -16,9 +16,12 @@ import { ModelKeyConfig, DEFAULT_KEY_CONFIG, loadSessionKeys, resizeImageForVisi
 import { PolarPattern, SmithChart, StatCard } from "@/components/charts";
 import AnalyzerReport from "@/components/AnalyzerReport";
 import { MatlabWindow, FarfieldFigure, SParamFigure, SpecTable } from "@/components/CSTFigures";
+import { OptionBMainStudio } from "@/components/OptionBMainStudio";
+import { DualModelsPanel } from "@/components/DualModelsPanel";
+import type { ModelMode } from "@/lib/models";
 
 // ---------- Types ----------
-type Tab = "analyzer" | "designer" | "matlab" | "anaconda" | "ai" | "projects" | "github";
+type Tab = "studio" | "analyzer" | "designer" | "models" | "matlab" | "anaconda" | "ai" | "projects" | "github";
 interface DesignResult {
   patch: { W: number; L: number; eEff: number; Leff: number; dL: number; lambda0: number; lambdaG: number };
   gain: number; efficiency: number; s11: number; vswr: number; bandwidthGhz: number; beamwidth: number;
@@ -48,7 +51,7 @@ const SUBSTRATES = [
 ];
 
 export default function Home() {
-  const [tab, setTab] = useState<Tab>("analyzer");
+  const [tab, setTab] = useState<Tab>("studio");
 
   // Designer state
   const [antennaType, setAntennaType] = useState("Patch");
@@ -94,6 +97,11 @@ export default function Home() {
 
   // Projects
   const [projects, setProjects] = useState<any[]>([]);
+
+  // Zip (Option B) studio state: dual-model mode, MATLAB seed script, GitHub sync payload
+  const [modelMode, setModelMode] = useState<ModelMode>("club");
+  const [seedScript, setSeedScript] = useState("");
+  const [optionBSync, setOptionBSync] = useState<any>(null);
 
   const sub = SUBSTRATES.find(s => s.name === substrate) || SUBSTRATES[0];
 
@@ -193,7 +201,7 @@ export default function Home() {
   const genMatlab = async () => {
     setMatlabLoading(true);
     const res = await fetch("/api/matlab", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "code", freqGhz: freq, antennaType, design: designResult }) });
-    const data = await res.json(); setMatlabCode(data.code); setMatlabLoading(false);
+    const data = await res.json(); setMatlabCode(data.code); if (data.code) setSeedScript(data.code); setMatlabLoading(false);
   };
   const runMatlab = async () => {
     setMatlabLoading(true);
@@ -239,8 +247,10 @@ export default function Home() {
   const currentResult = designResult || (analysis ? { gain: analysis.gain, s11: analysis.s11, vswr: analysis.vswr, efficiency: analysis.efficiency, bandwidthGhz: analysis.bandwidthGhz, s11Curve: analysis.s11Curve, pattern: analysis.pattern, smith: { real: 0.62, imag: 0.18 }, aiScore: 88, resonantFreq: analysis.detectedFreq, beamwidth: analysis.pattern.beamwidth, patch: { W: analysis.extracted.dimensions.W, L: analysis.extracted.dimensions.L, eEff: 3.87, Leff: analysis.extracted.dimensions.L + 1.2, dL: 0.6, lambda0: 125, lambdaG: 63 } } as unknown as DesignResult : null);
 
   const tabs: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: string }[] = [
+    { id: "studio", label: "Main Studio", icon: Radio, badge: "MATLAB/CST Bridge" },
     { id: "analyzer", label: "File Analyzer", icon: Upload, badge: "Kimi K3 Vision" },
     { id: "designer", label: "Antenna Designer", icon: Antenna, badge: "Create New" },
+    { id: "models", label: "Dual Models", icon: Cpu, badge: "GLM + Kimi K3" },
     { id: "ai", label: "AI Model Club", icon: Brain, badge: "GLM + Kimi K3" },
     { id: "github", label: "GitHub Sync", icon: GitBranch, badge: "Push to GitHub" },
     { id: "matlab", label: "MATLAB Link", icon: Code2, badge: matlabConnected ? "Connected" : "Offline" },
@@ -271,7 +281,7 @@ export default function Home() {
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400 text-[#060a14]"><Radio className="h-6 w-6" /></div>
             <div>
-              <h1 className="text-lg font-black tracking-tight text-white leading-none">ANEEAN <span className="text-cyan-400">AI LAB</span></h1>
+              <h1 className="text-lg font-black tracking-tight text-white leading-none">NOVAA <span className="text-cyan-400">ANTENNA</span></h1>
               <p className="truncate text-[11px] text-slate-400">GLM-5.3 Flash × Kimi K3 • Clubbed Antenna Studio</p>
             </div>
           </div>
@@ -298,7 +308,7 @@ export default function Home() {
         <div className="mx-auto grid max-w-[1440px] gap-8 px-4 py-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:px-8">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs font-semibold text-cyan-300">
-              <Sparkles className="h-3.5 w-3.5" /> ANEEAN DUAL-AI • GLM-5.3 FLASH + KIMI K3 CLUBBED
+              <Sparkles className="h-3.5 w-3.5" /> NOVAA DUAL-AI • GLM-5.3 FLASH + KIMI K3 CLUBBED
             </div>
             <h2 className="mt-4 text-4xl font-black leading-[1.05] tracking-tight text-white lg:text-5xl">
               GLM-5.3 Flash × Kimi K3.<br />
@@ -356,6 +366,21 @@ export default function Home() {
 
       {/* ===== MAIN WORKSPACE ===== */}
       <main className="mx-auto max-w-[1440px] px-4 pb-16 lg:px-8">
+
+        {/* ---------- MAIN STUDIO: GITHUB OPTION B + MATLAB + CST DIRECT (from zip) ---------- */}
+        {tab === "studio" && (
+          <OptionBMainStudio
+            seedScript={seedScript}
+            onConsumeSeed={() => setSeedScript("")}
+            analysis={analysis}
+            designResult={designResult}
+            syncedData={optionBSync}
+            onSynced={setOptionBSync}
+          />
+        )}
+
+        {/* ---------- DUAL MODELS (from zip) ---------- */}
+        {tab === "models" && <DualModelsPanel mode={modelMode} setMode={setModelMode} />}
 
         {/* ---------- ANALYZER ---------- */}
         {tab === "analyzer" && (
@@ -458,7 +483,7 @@ export default function Home() {
                       </div>
                     ) : (
                       <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                        Your report below was generated by Aneean&apos;s built-in CST-style physics engine (works immediately, zero keys needed). To have <b className="text-violet-300">Kimi K3</b> literally look at the pixels of your photo and <b className="text-cyan-300">GLM-5.3 Flash</b> write live engineering notes, click the yellow button above to paste your API keys — it runs instantly.
+                        Your report below was generated by Novaa&apos;s built-in CST-style physics engine (works immediately, zero keys needed). To have <b className="text-violet-300">Kimi K3</b> literally look at the pixels of your photo and <b className="text-cyan-300">GLM-5.3 Flash</b> write live engineering notes, click the yellow button above to paste your API keys — it runs instantly.
                       </p>
                     )}
                   </div>
@@ -931,11 +956,11 @@ export default function Home() {
       <footer className="border-t border-[#1e2d4a] bg-[#060a14]">
         <div className="mx-auto grid max-w-[1440px] gap-6 px-4 py-8 md:grid-cols-4 lg:px-8">
           <div>
-            <div className="flex items-center gap-2"><div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-400 text-[#060a14]"><Radio className="h-5 w-5" /></div><span className="font-black text-white">ANEEAN AI LAB</span></div>
+            <div className="flex items-center gap-2"><div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-400 text-[#060a14]"><Radio className="h-5 w-5" /></div><span className="font-black text-white">NOVAA ANTENNA</span></div>
             <p className="mt-2 text-xs leading-relaxed text-slate-500">Professional RF design studio with trained AI vision model, CST file analysis, MATLAB & Anaconda integration.</p>
           </div>
           <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">Platform</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400">
-            {([["File Analyzer", "analyzer"], ["Antenna Designer", "designer"], ["AI Model Club", "ai"], ["GitHub Sync", "github"], ["Projects", "projects"]] as const).map(([label, id]) => (
+            {([["Main Studio", "studio"], ["File Analyzer", "analyzer"], ["Antenna Designer", "designer"], ["Dual Models", "models"], ["AI Model Club", "ai"], ["GitHub Sync", "github"], ["Projects", "projects"]] as const).map(([label, id]) => (
               <li key={id}><button onClick={() => setTab(id)} className="text-left text-slate-400 transition hover:text-cyan-300">{label}</button></li>
             ))}</ul></div>
           <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">Integrations</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400">
@@ -947,7 +972,7 @@ export default function Home() {
               <li key={label}><button onClick={() => setTab(id)} className="text-left text-slate-400 transition hover:text-cyan-300">{label}</button></li>
             ))}</ul></div>
         </div>
-        <div className="border-t border-[#1e2d4a] py-4 text-center text-xs text-slate-600">© 2026 ANEEAN AI LAB — GLM-5.3 Flash × Kimi K3 Clubbed RF Studio • S11 • VSWR • Radiation Patterns • MATLAB • Anaconda</div>
+        <div className="border-t border-[#1e2d4a] py-4 text-center text-xs text-slate-600">© 2026 NOVAA ANTENNA — GLM-5.3 Flash × Kimi K3 Clubbed RF Studio • S11 • VSWR • Radiation Patterns • MATLAB • Anaconda</div>
       </footer>
     </div>
   );

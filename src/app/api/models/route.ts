@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { modelStatusEnv, clubbedChat, clubbedVision, pingBoth, type ModelKeys, type ModelVisionInsight } from "@/lib/dualModels";
+import { modelStatusEnv, clubbedChat, clubbedVision, pingBoth, callGLM, callKimi, type ModelKeys, type ModelVisionInsight } from "@/lib/dualModels";
+import { saveKeyCookies, clearKeyCookies } from "@/lib/models";
 import { analyzeAntennaImage } from "@/lib/matlabStyle";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +57,31 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(modelStatusEnv());
     }
     const keys = extractKeys(body, req);
+
+    // Dual Models panel (zip) protocol — keys in httpOnly cookies via lib/models
+    if (action === "saveKeys") {
+      await saveKeyCookies(String(body.glmKey || ""), String(body.kimiKey || ""), String(body.openrouterKey || ""));
+      return NextResponse.json({ ok: true });
+    }
+    if (action === "clearKeys") {
+      await clearKeyCookies();
+      return NextResponse.json({ ok: true });
+    }
+    if (action === "verifyKey") {
+      const which = body.which === "kimi" ? "kimi" : "glm";
+      const key = String(body.key || "");
+      const vkeys: ModelKeys = which === "glm" ? { glmKey: key } : { kimiKey: key };
+      const r = which === "glm"
+        ? await callGLM(vkeys, "Reply with exactly: GLM online.", "You are GLM-5.3 Flash inside Novaa Antenna.", 25000)
+        : await callKimi(vkeys, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Novaa Antenna.", undefined, 40000);
+      return NextResponse.json({
+        ok: r.ok,
+        latencyMs: r.latencyMs,
+        tokens: r.tokens ?? null,
+        sample: r.text.slice(0, 60),
+        error: r.ok ? undefined : (r.error || "Connection failed"),
+      });
+    }
 
     if (action === "test") {
       const results = await pingBoth(keys, body.target);

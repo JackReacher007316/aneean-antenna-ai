@@ -12,6 +12,6 @@ export default defineConfig({
     // Aligned with .env.example — only needed when you actually use the DB.
     url:
       process.env.DATABASE_URL ??
-      "postgresql://postgres:postgres@localhost:5432/aneean_db",
+      "postgresql://postgres:postgres@localhost:5432/novaa_db",
   },
 });

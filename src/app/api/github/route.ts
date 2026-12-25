@@ -8,7 +8,10 @@ export const dynamic = "force-dynamic";
 const GH = "https://api.github.com";
 
 function getToken(req: NextRequest, body?: any): string {
-  const t = (req.headers.get("x-gh-token") || body?.token || process.env.GITHUB_TOKEN || "").trim();
+  const cookieToken = (req.headers.get("cookie") || "").match(/(?:^|;\s*)gh_token=([^;]+)/)?.[1];
+  let decoded = "";
+  try { decoded = cookieToken ? decodeURIComponent(cookieToken) : ""; } catch { decoded = cookieToken || ""; }
+  const t = (req.headers.get("x-gh-token") || body?.token || decoded || process.env.GITHUB_TOKEN || "").trim();
   return t;
 }
 
@@ -19,7 +22,7 @@ async function ghFetch(path: string, token: string, method = "GET", body?: unkno
       Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "Aneean-AI-Lab-App",
+      "User-Agent": "Novaa-Antenna-App",
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -81,10 +84,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "createRepo") {
-      const name = String(body.name || "aneean-antenna-ai").replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 80);
+      const name = String(body.name || "novaa-antenna").replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 80);
       const c = await ghFetch("/user/repos", token, "POST", {
         name,
-        description: String(body.description || "Aneean Antenna AI Lab — GLM-5.3 Flash + Kimi K3 antenna studio"),
+        description: String(body.description || "Novaa Antenna — GLM-5.3 Flash + Kimi K3 antenna studio"),
         private: Boolean(body.privateRepo),
         auto_init: true,
       });
@@ -102,7 +105,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "push") {
-      const repoFullName = String(body.repoFullName || "").trim();
+      const repoFullName = String(body.repoFullName || body.repo || "").trim();
       if (!/^[^\/\s]+\/[^\/\s]+$/.test(repoFullName)) {
         return NextResponse.json({ ok: false, error: "Select a repository (owner/repo) or create a new one first." });
       }
@@ -115,8 +118,28 @@ export async function POST(req: NextRequest) {
 
       let files: { path: string; content: string }[] = [];
       const mode = body.mode === "export" ? "export" : "website";
-      if (mode === "website") {
-        files = buildWebsiteFiles(process.cwd(), info.data.name || "aneean-antenna-ai");
+      if (body.modelMode === "option-b-main") {
+        // OptionB Main Studio push-back: export current analysis/design bundle
+        const analysis = body.analysis || {};
+        const design = body.design || null;
+        const fName = String(analysis.fileName || "antenna_design.cst");
+        const bundle = analyzeAntennaImage(fName, Number(analysis.fileSize) || 152000, String(analysis.fileType || "application/octet-stream"));
+        const sim = design || simulateDesign({
+          antennaType: "Patch", frequencyGhz: bundle.freqGhz || 2.4,
+          substrate: "FR4", feedType: "50Ω Microstrip", polarization: "Linear", targetGain: 8,
+          thicknessMm: 1.6, dielectric: 4.4,
+        });
+        const shape = bundle.shape.split(",")[0];
+        files = buildExportFiles({
+          fileName: fName,
+          fileType: String(analysis.fileType || "application/octet-stream"),
+          specRows: [...bundle.specs, ...bundle.radiation],
+          matlabCode: generateMatlabCode(sim, bundle.freqGhz, shape),
+          pythonCode: generatePythonCode(sim, bundle.freqGhz, shape),
+          report: { bundle, sim, analysis, design },
+        });
+      } else if (mode === "website") {
+        files = buildWebsiteFiles(process.cwd(), info.data.name || "novaa-antenna");
       } else {
         const fName = String(body.fileName || "antenna_design.cst");
         const fSize = Number(body.fileSize) || 152000;
@@ -142,7 +165,7 @@ export async function POST(req: NextRequest) {
       // Read current branch ref
       const ref = await ghFetch(`/repos/${repoFullName}/git/ref/heads/${branchPath}`, token);
       const treeItems = files.map(f => ({ path: f.path, mode: "100644", type: "blob", content: f.content }));
-      const msg = String(body.message || `Aneean AI Lab push (${mode === "website" ? "website source" : "antenna export"}) — ${new Date().toISOString()}`).slice(0, 250);
+      const msg = String(body.message || `Novaa Antenna push (${mode === "website" ? "website source" : "antenna export"}) — ${new Date().toISOString()}`).slice(0, 250);
 
       let commitSha = "";
       if (ref.ok && ref.data?.object?.sha) {
@@ -182,7 +205,7 @@ export async function POST(req: NextRequest) {
         repoUrl: htmlUrl,
         commitUrl: `${htmlUrl}/commit/${commitSha}`,
         commitSha, shortSha: commitSha.slice(0, 7),
-        branch, mode, filesCount: files.length,
+        branch, mode, filesCount: files.length, fileCount: files.length, repo: repoFullName,
         paths: files.map(f => f.path),
       });
     }

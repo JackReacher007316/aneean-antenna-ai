@@ -172,13 +172,13 @@ export async function callKimi(k: ModelKeys, user: string, system: string, image
 
 export async function pingBoth(k: ModelKeys, target?: "glm" | "kimi") {
   const tasks: Promise<SingleModelResult>[] = [];
-  if (!target || target === "glm") tasks.push(callGLM(k, "Reply with exactly: GLM online.", "You are GLM-5.3 Flash inside Aneean Antenna AI Lab.", 25000));
-  if (!target || target === "kimi") tasks.push(callKimi(k, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Aneean Antenna AI Lab.", undefined, 40000));
+  if (!target || target === "glm") tasks.push(callGLM(k, "Reply with exactly: GLM online.", "You are GLM-5.3 Flash inside Novaa Antenna.", 25000));
+  if (!target || target === "kimi") tasks.push(callKimi(k, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Novaa Antenna.", undefined, 40000));
   const res = await Promise.all(tasks);
   return res;
 }
 
-const ANTENNA_SYS = "You are a senior RF/antenna engineer embedded in Aneean Antenna AI Lab. Give concrete, quantitative engineering answers with numbers in dB, dBi, GHz, mm and percentages. Be concise, structured with short bullet points or numbered steps, and never invent citations.";
+const ANTENNA_SYS = "You are a senior RF/antenna engineer embedded in Novaa Antenna. Give concrete, quantitative engineering answers with numbers in dB, dBi, GHz, mm and percentages. Be concise, structured with short bullet points or numbered steps, and never invent citations.";
 
 export async function clubbedChat(opts: {
   message: string;
@@ -219,7 +219,7 @@ export async function clubbedChat(opts: {
     const aggregator = glm.ok
       ? await callGLM(opts.keys,
           `User question: ${opts.message}\nContext: ${ctxLine}\n\n[GLM specialist answer]:\n${glm.text}\n\n[Kimi K3 deep-reasoning answer]:\n${kimi.ok ? kimi.text : "Kimi key not provided — rely on GLM plus your own physics knowledge."}\n\nMerge both answers above into ONE authoritative, non-repetitive antenna-engineering answer for the user. Keep the strongest quantitative numbers from both, resolve any contradictions using antenna physics, and keep it clean with concise bullets.`,
-          `${ANTENNA_SYS}\nYou are the Aneean Fusion Lead combining GLM-5.3 Flash and Kimi K3 into one expert answer.`, 30000)
+          `${ANTENNA_SYS}\nYou are the Novaa Fusion Lead combining GLM-5.3 Flash and Kimi K3 into one expert answer.`, 30000)
       : null;
     if (aggregator && aggregator.ok) {
       return {
@@ -277,7 +277,7 @@ export async function clubbedVision(opts: {
   const kimiPromise = hasKimi && hasImage
     ? callKimi(opts.keys,
         `Analyze this antenna photo or simulation screenshot (${opts.fileName}). Identify the antenna type, visible shape (patch/cross/horn/yagi/monopole/array), approximate dimensions or scaling, feeding method, ports, and any readable frequency or gain numbers. Also here are preliminary model estimates (you may correct them if the image contradicts them): ${baseDump}\n\nReturn ONLY valid JSON (no markdown fences) with keys: antennaType (string), patchSpan (string in mm like "68 x 68 mm²" or "" if unknown), groundSize (string like "90 x 90 mm²"), substrate (string), thicknessMm (string), er (string or number), feeding (string), frequencyGhz (number), mainLobeDirectivity (number dBi), beamwidthDeg (number), sideLobeDb (number dB, negative), summary (string, 2 sentences), observations (array of 4 short engineering observations). Use null for numeric fields you cannot determine from the image rather than guessing wildly.`,
-        `You are Kimi K3, the vision + deep-reasoning specialist of Aneean Antenna AI Lab. Analyze antenna photos and CST/MATLAB screenshots carefully. Return only valid JSON.`,
+        `You are Kimi K3, the vision + deep-reasoning specialist of Novaa Antenna. Analyze antenna photos and CST/MATLAB screenshots carefully. Return only valid JSON.`,
         opts.imageDataUrl, 75000)
     : Promise.resolve<SingleModelResult>({
         modelId: r.kimiModel, provider: "Moonshot AI", ok: false, text: "", latencyMs: 0,
@@ -285,7 +285,7 @@ export async function clubbedVision(opts: {
         error: hasKimi ? "No image data provided for vision" : "Kimi key missing",
       });
 
-  const glmPrompt = `You are GLM-5.3 Flash, the fast RF physics specialist in Aneean Antenna AI Lab. File: "${opts.fileName}" (${opts.fileType}).
+  const glmPrompt = `You are GLM-5.3 Flash, the fast RF physics specialist in Novaa Antenna. File: "${opts.fileName}" (${opts.fileType}).
 Baseline estimates: ${baseDump}
 Write a compact 6-bullet RF engineering review: operating band & application, S11/matching recommendation, substrate loss implication, gain/directivity vs beamwidth trade-off, polarization note, and one concrete MATLAB/CST verification tip. Be concise (under 150 words).`;
 

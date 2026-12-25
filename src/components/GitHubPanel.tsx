@@ -38,8 +38,8 @@ export default function GitHubPanel({ files, currentFileName }: {
   const [pushResult, setPushResult] = useState<any>(null);
 
   // New repo form
-  const [newName, setNewName] = useState("aneean-antenna-ai");
-  const [newDesc, setNewDesc] = useState("Aneean Antenna AI Lab — GLM-5.3 Flash + Kimi K3 clubbed studio");
+  const [newName, setNewName] = useState("novaa-antenna");
+  const [newDesc, setNewDesc] = useState("Novaa Antenna — GLM-5.3 Flash + Kimi K3 clubbed studio");
   const [isPrivate, setIsPrivate] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -54,7 +54,7 @@ export default function GitHubPanel({ files, currentFileName }: {
       if (!d.ok) { setError(d.error || "Connection failed"); setUser(null); setConnecting(false); return; }
       setUser(d.user); setScopes(d.scopes || "");
       if (tok) {
-        sessionStorage.setItem("aneean_gh_token", tok);
+        sessionStorage.setItem("novaa_gh_token", tok);
         setTokenInSession(true);
       }
       await fetchRepos(tok);
@@ -95,7 +95,7 @@ export default function GitHubPanel({ files, currentFileName }: {
     Promise.resolve().then(() => {
       if (cancelled) return;
       try {
-        const saved = sessionStorage.getItem("aneean_gh_token");
+        const saved = sessionStorage.getItem("novaa_gh_token");
         if (saved) { setToken(saved); setTokenInSession(true); void connectWith(saved); }
       } catch {}
     });
@@ -106,7 +106,7 @@ export default function GitHubPanel({ files, currentFileName }: {
   const disconnect = () => {
     setUser(null); setToken(""); setRepos([]); setSelectedRepo(""); setPushResult(null);
     setTokenInSession(false); setError("");
-    sessionStorage.removeItem("aneean_gh_token");
+    sessionStorage.removeItem("novaa_gh_token");
   };
 
   const onSelectRepo = (full: string) => {
@@ -201,7 +201,7 @@ export default function GitHubPanel({ files, currentFileName }: {
                     Use GITHUB_TOKEN from server .env
                   </button>
                 )}
-                <a href="https://github.com/settings/tokens/new?scopes=repo&description=Aneean%20AI%20Lab" target="_blank" rel="noreferrer"
+                <a href="https://github.com/settings/tokens/new?scopes=repo&description=Novaa%20AI%20Lab" target="_blank" rel="noreferrer"
                   className="flex items-center justify-center gap-1.5 rounded-xl border border-[#1e2d4a] bg-[#060a14] py-2.5 text-xs font-bold text-cyan-300 hover:border-cyan-500/50">
                   Generate token on GitHub (opens GitHub) <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -240,7 +240,7 @@ export default function GitHubPanel({ files, currentFileName }: {
               <div className="mt-4 rounded-2xl border border-dashed border-[#1e2d4a] bg-[#060a14] p-8 text-center">
                 <GitHubIcon className="mx-auto h-12 w-12 text-slate-600" />
                 <p className="mt-3 font-bold text-white">Connect your GitHub account first</p>
-                <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">Once connected on the left, you&apos;ll pick any of your repositories (or create a new one) and push this entire Aneean Antenna AI Lab website with one click.</p>
+                <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">Once connected on the left, you&apos;ll pick any of your repositories (or create a new one) and push this entire Novaa Antenna website with one click.</p>
               </div>
             ) : (
               <div className="mt-4 space-y-4">
@@ -292,7 +292,7 @@ export default function GitHubPanel({ files, currentFileName }: {
 
                 <div>
                   <label className="text-xs font-bold uppercase tracking-wider text-slate-400">Commit Message</label>
-                  <input value={commitMsg} onChange={e => setCommitMsg(e.target.value)} placeholder="Aneean AI Lab push" className="mt-1 w-full rounded-xl border border-[#1e2d4a] bg-[#060a14] px-3 py-2.5 text-sm text-white" />
+                  <input value={commitMsg} onChange={e => setCommitMsg(e.target.value)} placeholder="Novaa Antenna push" className="mt-1 w-full rounded-xl border border-[#1e2d4a] bg-[#060a14] px-3 py-2.5 text-sm text-white" />
                 </div>
 
                 <button onClick={pushToGitHub} disabled={pushing || !selectedRepo} className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 py-3.5 text-sm font-black text-[#060a14] hover:bg-cyan-300 disabled:opacity-40">

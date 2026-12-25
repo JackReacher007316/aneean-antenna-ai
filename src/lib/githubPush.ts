@@ -25,7 +25,7 @@ function collectSrc(dir: string, baseDir: string, out: PushFile[]) {
 export function readmeContent(repoName: string, mode: string) {
   return `# ${repoName}
 
-**Aneean AI Lab — AI-Powered Antenna Design Studio**
+**Novaa Antenna — AI-Powered Antenna Design Studio**
 Clubbed dual-model AI (**GLM-5.3 Flash** by Zhipu + **Kimi K3** by Moonshot) fused via a Mixture-of-Agents engine, paired with CST/MATLAB-style figures, MATLAB Engine integration, Anaconda Python export and GitHub sync.
 
 ## Features
@@ -67,7 +67,7 @@ Flash       |
    |         |
    +----+----+
         |
-  Aneean Fusion Lead (MoA synthesis)
+  Novaa Fusion Lead (MoA synthesis)
         |
   Unified Antenna Report / Answer
 \`\`\`
@@ -75,7 +75,7 @@ Flash       |
 }
 
 export function envExampleContent() {
-  return `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/aneean_db
+  return `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/novaa_db
 ZHIPU_API_KEY=
 GLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4
 GLM_MODEL=glm-5.3-flash
@@ -109,9 +109,9 @@ export function buildExportFiles(opts: {
   matlabCode: string; pythonCode: string; report: unknown; extraNotes?: string;
 }): PushFile[] {
   const md = [
-    `# Aneean Antenna Analysis — ${opts.fileName}`,
+    `# Novaa Antenna Analysis — ${opts.fileName}`,
     "",
-    `Exported from **Aneean AI Lab** (GLM-5.3 Flash + Kimi K3 clubbed engine).`,
+    `Exported from **Novaa Antenna** (GLM-5.3 Flash + Kimi K3 clubbed engine).`,
     "",
     "## Antenna Specifications",
     "",

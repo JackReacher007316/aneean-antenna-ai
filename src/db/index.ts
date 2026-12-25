@@ -11,8 +11,8 @@ import { Pool } from "pg";
  * `next build` page-data collection or take the whole site down.
  */
 const globalForDb = globalThis as typeof globalThis & {
-  __aneeanPostgresPool?: Pool;
-  __aneeanDb?: NodePgDatabase;
+  __novaaPostgresPool?: Pool;
+  __novaaDb?: NodePgDatabase;
 };
 
 export function isDbConfigured(): boolean {
@@ -22,18 +22,18 @@ export function isDbConfigured(): boolean {
 export function getDb(): NodePgDatabase | null {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) return null;
-  if (!globalForDb.__aneeanDb) {
+  if (!globalForDb.__novaaDb) {
     const pool =
-      globalForDb.__aneeanPostgresPool ??
+      globalForDb.__novaaPostgresPool ??
       new Pool({
         connectionString: databaseUrl,
         max: 10,
         connectionTimeoutMillis: 5000,
       });
     if (process.env.NODE_ENV !== "production") {
-      globalForDb.__aneeanPostgresPool = pool;
+      globalForDb.__novaaPostgresPool = pool;
     }
-    globalForDb.__aneeanDb = drizzle(pool);
+    globalForDb.__novaaDb = drizzle(pool);
   }
-  return globalForDb.__aneeanDb;
+  return globalForDb.__novaaDb;
 }
