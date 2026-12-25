@@ -94,6 +94,7 @@ export default function Home() {
   const [draft, setDraft] = useState<Design>(DEFAULT_DESIGN);
   const [current, setCurrent] = useState<Design>(DEFAULT_DESIGN);
   const [result, setResult] = useState<Results>(initialResult);
+  const [savedDesign, setSavedDesign] = useState<Design>(DEFAULT_DESIGN);
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<"save" | "rename" | "new" | null>(null);
   const [nextName, setNextName] = useState("");
@@ -136,8 +137,18 @@ export default function Home() {
   const [sorting, setSorting] = useState(false);
   const [copied, setCopied] = useState(false);
   const dirty = Object.keys(DEFAULT_DESIGN).some(
-    (k) => draft[k as keyof Design] !== current[k as keyof Design],
+    (k) => draft[k as keyof Design] !== savedDesign[k as keyof Design],
   );
+  // Live analytical preview: plots and solver panels follow the parameters as
+  // they change. The Run/Save flow still validates and persists via /api/design.
+  useEffect(() => {
+    if (checkDesign(draft)) return;
+    const id = setTimeout(() => {
+      setCurrent(draft);
+      setResult(simulateDesign(draft));
+    }, 200);
+    return () => clearTimeout(id);
+  }, [draft]);
   const notify = useCallback((message: string, error = false) => setStatus({ message, error }), []);
   useEffect(() => {
     if (!status) return;
@@ -296,6 +307,7 @@ export default function Home() {
     setCurrent(input);
     setDraft(input);
     setResult(simulateDesign(input));
+    setSavedDesign(input);
     go("studio");
   }
   async function run(save = false) {
@@ -323,6 +335,7 @@ export default function Home() {
       setResult(next);
       setModal(null);
       if (saved) {
+        setSavedDesign(input);
         setProjects((p) => [saved, ...p]);
         notify(`Saved “${input.name}” to Projects.`);
       } else {
@@ -615,7 +628,7 @@ export default function Home() {
               <span>
                 <Info />{" "}
                 {dirty
-                  ? "Parameters changed. Run a simulation to update plots and exports."
+                  ? "Preview is live — plots follow your parameters. Run or save to store this design."
                   : "Analytical estimates · Validate your design with a full-wave solver."}
               </span>
               <button onClick={() => openIntegration("bridge")}>
@@ -816,7 +829,7 @@ export default function Home() {
             ) : (
               <p className="form-note">
                 {modal === "save"
-                  ? `${typeName(draft.antennaType)} · ${ghz(draft.frequencyGhz)} GHz · ${draft.substrate}. ${dirty ? "We’ll simulate your changes before saving." : "Saves a new snapshot in Projects."}`
+                  ? `${typeName(draft.antennaType)} · ${ghz(draft.frequencyGhz)} GHz · ${draft.substrate}. ${dirty ? "Preview is up to date — saving stores this exact design." : "Saves a new snapshot in Projects."}`
                   : "This updates the open design. Your saved snapshots won’t change."}
               </p>
             )}
