@@ -311,7 +311,7 @@ export default function Home() {
               <span className="text-cyan-400">Clubbed AI</span> for Antennas.
             </h2>
             <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-slate-400">
-              <b className="text-violet-300">Kimi K3</b> (native vision + 1M context) reads your antenna photos while <b className="text-cyan-300">GLM-5.3 Flash</b> solves RF physics & MATLAB math — our <b className="text-lime-300">Fusion engine clubs both</b> into CST-style directivity plots, S-parameters, substrate tables, and verified results. Push everything to your GitHub.
+              <b className="text-violet-300">Kimi K3</b> (native vision + 1M context) reads your antenna photos while <b className="text-cyan-300">GLM-5.3 Flash</b> solves RF physics & MATLAB math — our <b className="text-lime-300">Fusion engine clubs both</b> into CST-style directivity plots, S-parameters, substrate tables, and verified results.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <button onClick={() => { setTab("analyzer"); fileInputRef.current?.click(); }} className="flex items-center gap-2 rounded-xl bg-cyan-400 px-5 py-3 text-sm font-bold text-[#060a14] hover:bg-cyan-300"><FileUp className="h-4 w-4" /> Upload Antenna Photo</button>
