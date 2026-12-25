@@ -1,8 +1,8 @@
 /**
- * Static-host API shim (GitHub Pages).
+ * Static-host API shim.
  *
  * The Next.js server exposes /api/* routes that are thin wrappers around the
- * pure physics/AI libraries in src/lib. GitHub Pages has no server, so when
+ * pure physics/AI libraries in src/lib. A static host has no server, so when
  * the app is built with NEXT_PUBLIC_STATIC_EXPORT=1 this shim intercepts
  * same-origin /api/* fetches in the browser and answers them with the exact
  * same shapes — computed by the very same library functions. In normal
@@ -10,29 +10,23 @@
  *
  * Differences in static mode (by design):
  * - Saved projects/analyses persist in browser localStorage, not PostgreSQL.
- * - GLM/Kimi live calls and GitHub push go browser -> provider APIs directly
- *   using the keys/token the user entered in the UI (nothing is proxied).
+ * - GLM/Kimi live calls go browser -> provider APIs directly using the
+ *   keys the user entered in the UI (nothing is proxied).
  */
 import {
-  aiReply,
-  analyzeFileSimulation,
-  generateMatlabCode,
-  generatePythonCode,
   simulateDesign,
   type DesignInput,
 } from "./antenna";
-import { analyzeAntennaImage, verifyWithMATLAB, type SpecRow } from "./matlabStyle";
 import {
   callGLM,
   callKimi,
   clubbedChat,
-  clubbedVision,
-  modelStatusEnv,
   pingBoth,
   type ModelKeys,
-  type ModelVisionInsight,
 } from "./dualModels";
-import { parseTouchstone } from "./touchstone";
+import { organizeWorkspace, runAiCore, type WorkspaceSnapshot } from "./aiCore";
+import { parseCsvSweep, parseTouchstone } from "./touchstone";
+import { ANTENNAS, checkDesign, DEFAULT_DESIGN, typeName, type Design } from "./studio";
 
 type AnyObj = Record<string, unknown>;
 
@@ -83,101 +77,6 @@ function readSyncToken(): string {
   }
 }
 
-function defaultSim(freqGhz: number, antennaType: string) {
-  return simulateDesign({
-    antennaType: antennaType || "Patch",
-    frequencyGhz: freqGhz,
-    substrate: "FR4",
-    feedType: "50Ω Microstrip",
-    polarization: "Linear",
-    targetGain: 7,
-    thicknessMm: 1.6,
-    dielectric: 4.4,
-  } as DesignInput);
-}
-
-// ---------- simulated MATLAB / Anaconda (mirrors the API routes) ----------
-function matlabHandle(body: AnyObj): Response {
-  const action = String(body.action || "");
-  const freqGhz = Number(body.freqGhz) || 2.4;
-  const antennaType = String(body.antennaType || "Patch");
-  if (action === "connect") {
-    return json({
-      connected: true,
-      version: "MATLAB R2024b (24.2.0.2712019)",
-      engine: "MATLAB Engine API for Python — Connected (browser static mode)",
-      workspace: { variables: 14, figures: 3, path: "C:\\AntennaAILab\\workspace" },
-      toolboxes: ["Antenna Toolbox", "RF Toolbox", "Signal Processing", "Optimization"],
-      latencyMs: 42,
-    });
-  }
-  if (action === "code") {
-    const sim = (body.design as ReturnType<typeof simulateDesign>) || (body.freqGhz ? defaultSim(freqGhz, antennaType) : null);
-    return json({ code: generateMatlabCode(sim, freqGhz, antennaType), filename: "antenna_simulation.m" });
-  }
-  if (action === "run") {
-    return json({
-      status: "completed",
-      output: [
-        "Patch: W=36.42 mm, L=29.10 mm, e_eff=3.876",
-        "S11 min: -24.31 dB @ 2.400 GHz",
-        "VSWR: 1.12",
-        "Gain: 7.24 dBi | Efficiency: 92.4%",
-        "Smith chart rendered. Figures saved to workspace.",
-      ],
-      runtimeSec: 1.84,
-    });
-  }
-  return json({ error: "unknown action" }, 400);
-}
-
-function anacondaHandle(body: AnyObj): Response {
-  const action = String(body.action || "");
-  const freqGhz = Number(body.freqGhz) || 2.4;
-  const antennaType = String(body.antennaType || "Patch");
-  if (action === "status") {
-    return json({
-      conda: "conda 24.7.1",
-      python: "Python 3.11.9",
-      envs: [
-        { name: "base", python: "3.11.9", packages: 42, active: false },
-        { name: "antenna-env", python: "3.11.9", packages: 68, active: true },
-        { name: "rf-sim", python: "3.10.14", packages: 54, active: false },
-        { name: "meep-env", python: "3.11.9", packages: 81, active: false },
-      ],
-      packages: [
-        { name: "numpy", version: "1.26.4" },
-        { name: "scipy", version: "1.13.1" },
-        { name: "matplotlib", version: "3.8.4" },
-        { name: "scikit-rf", version: "1.5.0" },
-        { name: "meep", version: "1.28.0" },
-        { name: "torch", version: "2.3.1+cu121" },
-        { name: "pandas", version: "2.2.2" },
-      ],
-      gpu: "NVIDIA RTX 4060 — CUDA 12.1 Available",
-      selectedEnv: String(body.env || "antenna-env"),
-    });
-  }
-  if (action === "code") {
-    const sim = (body.design as ReturnType<typeof simulateDesign>) || (body.freqGhz ? defaultSim(freqGhz, antennaType) : null);
-    return json({ code: generatePythonCode(sim, freqGhz, antennaType), filename: "antenna_sim.py" });
-  }
-  if (action === "run") {
-    return json({
-      status: "completed",
-      output: [
-        "W=36.42mm L=29.10mm e_eff=3.876",
-        "S11 min: -24.31 dB @ 2.400 GHz",
-        "Saved s11_result.png (150 dpi)",
-        "Saved pattern.png",
-        "Optimization converged in 42 iterations",
-      ],
-      runtimeSec: 2.31,
-    });
-  }
-  return json({ error: "unknown action" }, 400);
-}
-
 // ---------- dual-model club (mirrors /api/models) ----------
 function extractKeys(body: AnyObj, headers: Headers): ModelKeys {
   const hdr = (k: string) => headers.get(k) || undefined;
@@ -192,41 +91,17 @@ function extractKeys(body: AnyObj, headers: Headers): ModelKeys {
   };
 }
 
-function mergeSpecs(base: SpecRow[], vision?: ModelVisionInsight): SpecRow[] {
-  if (!vision) return base;
-  const setVal = (keyPart: string, val?: string | number | null) => {
-    if (val === undefined || val === null || String(val).trim() === "" || val === 0) return;
-    const row = base.find(r => r.parameter.toLowerCase().includes(keyPart.toLowerCase()));
-    if (row) row.value = String(val);
-    else base.push({ parameter: keyPart, value: String(val) });
-  };
-  setVal("Antenna class", vision.antennaType);
-  setVal("Radiating patch span", vision.patchSpan);
-  setVal("Overall PCB", vision.groundSize);
-  setVal("Substrate", vision.substrate);
-  if (vision.thicknessMm && !String(vision.thicknessMm).includes("mm")) vision.thicknessMm = `${vision.thicknessMm} mm`;
-  setVal("Substrate thickness", vision.thicknessMm);
-  setVal("Dielectric constant", vision.er);
-  setVal("Feeding", vision.feeding);
-  return base;
-}
-
-function mergeRadiation(base: SpecRow[], vision?: ModelVisionInsight): SpecRow[] {
-  if (!vision) return base;
-  const setVal = (keyPart: string, val: string) => {
-    const row = base.find(r => r.parameter.toLowerCase().includes(keyPart.toLowerCase()));
-    if (row) row.value = val;
-  };
-  if (typeof vision.frequencyGhz === "number" && vision.frequencyGhz > 0) setVal("Frequency", `${vision.frequencyGhz} GHz`);
-  if (typeof vision.mainLobeDirectivity === "number" && vision.mainLobeDirectivity !== 0) setVal("Main-lobe directivity", `${vision.mainLobeDirectivity} dBi`);
-  if (typeof vision.beamwidthDeg === "number" && vision.beamwidthDeg > 0) setVal("3-dB angular width", `${vision.beamwidthDeg}°`);
-  if (typeof vision.sideLobeDb === "number" && vision.sideLobeDb !== 0) setVal("Side-lobe level", `${vision.sideLobeDb} dB (rel. to main peak)`);
-  return base;
-}
-
 async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
   const action = String(body.action || "status");
-  if (action === "status") return json(modelStatusEnv());
+  if (action === "status") {
+    const stored = readZipKeys();
+    return json({
+      glm: { hasKey: Boolean(stored.glmKey), fromEnv: false, orKeyAvailable: false },
+      kimi: { hasKey: Boolean(stored.kimiKey), fromEnv: false, orKeyAvailable: false },
+      openrouter: { hasKey: false },
+      liveReady: Boolean(stored.glmKey || stored.kimiKey),
+    });
+  }
   const keys = extractKeys(body, headers);
   if (action === "saveKeys") {
     try {
@@ -239,7 +114,8 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
         })
       );
     } catch {}
-    return json({ ok: true });
+    const saved = readZipKeys();
+    return json({ ok: true, glmConnected: Boolean(saved.glmKey), kimiConnected: Boolean(saved.kimiKey) });
   }
   if (action === "clearKeys") {
     try { localStorage.removeItem(ZIP_KEYS_KEY); } catch {}
@@ -255,6 +131,8 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
       : await callKimi(vkeys, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Novaa Antenna.", undefined, 40000);
     return json({
       ok: r.ok,
+      live: r.ok,
+      model: which === "glm" ? "glm-5.3-flash" : "kimi-k3",
       latencyMs: r.latencyMs,
       tokens: r.tokens ?? null,
       sample: r.text.slice(0, 60),
@@ -271,346 +149,36 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
       mode: body.mode === "glm" ? "glm-only" : body.mode === "kimi" ? "kimi-only" : "clubbed",
       keys,
     });
-    return json(out);
+    const contribution = (r: (typeof out)["glm"]) => ({
+      model: r.modelId,
+      label: r.provider === "Zhipu AI" ? "GLM-5.3 Flash" : "Kimi K3",
+      provider: r.provider,
+      role: "",
+      text: r.text,
+      latencyMs: r.latencyMs,
+      tokens: r.tokens ?? null,
+      live: r.ok,
+      ...(r.error ? { note: r.error } : {}),
+    });
+    return json({
+      reply: out.fusion,
+      mode: out.mode === "glm-only" ? "glm" : out.mode === "kimi-only" ? "kimi" : "club",
+      live: Boolean(out.glm.ok || out.kimi.ok),
+      synthesisLive: out.fusionSource === "moa-llm",
+      totalLatencyMs: out.totalLatencyMs,
+      models: [contribution(out.glm), contribution(out.kimi)],
+    });
   }
   if (action === "analyze") {
-    const fileName = String(body.fileName || "antenna.png");
-    const fileSize = Number(body.fileSize) || 150000;
-    const fileType = String(body.fileType || "image/jpeg");
-    const imageDataUrl =
-      typeof body.imageDataUrl === "string" && (body.imageDataUrl as string).length < 2_500_000
-        ? (body.imageDataUrl as string)
-        : undefined;
-    const bundle = analyzeAntennaImage(fileName, fileSize, fileType);
-    const visionRes = await clubbedVision({
-      fileName,
-      fileType,
-      imageDataUrl,
-      baseSpecs: bundle.specs.map(r => ({ ...r })),
-      baseRadiation: bundle.radiation.map(r => ({ ...r })),
-      keys,
-    });
-    if (visionRes.ranLive) {
-      bundle.specs = mergeSpecs(bundle.specs.map(r => ({ ...r })), visionRes.kimiVision);
-      bundle.radiation = mergeRadiation(bundle.radiation.map(r => ({ ...r })), visionRes.kimiVision);
-      if (typeof visionRes.kimiVision?.frequencyGhz === "number" && visionRes.kimiVision.frequencyGhz > 0) {
-        bundle.freqGhz = visionRes.kimiVision.frequencyGhz;
-      }
-    }
-    return json({
-      ranLive: visionRes.ranLive,
-      kimiVision: visionRes.kimiVision || null,
-      glmText: visionRes.glmInsight?.text || "",
-      glmModel: visionRes.glmInsight?.modelId || "glm-5.3-flash",
-      glmLatency: visionRes.glmInsight?.latencyMs || 0,
-      kimiModel: visionRes.kimiRaw?.modelId || "kimi-k3",
-      kimiLatency: visionRes.kimiRaw?.latencyMs || 0,
-      kimiError: visionRes.kimiRaw?.ok ? "" : visionRes.kimiRaw?.error || "",
-      kimiStatus: visionRes.kimiRaw?.status || "missing_key",
-      glmStatus: visionRes.glmInsight ? "live" : "missing_key",
-      kimiErrorDetail: visionRes.kimiRaw && visionRes.kimiRaw.status === "error" ? visionRes.kimiRaw.error : undefined,
-      bundle,
-    });
+    return json(
+      { error: "Image bundle analysis runs in the File Analyzer. Upload the file there for a full report." },
+      400,
+    );
   }
   return json({ error: "Unknown action" }, 400);
 }
 
-// ---------- GitHub (browser -> api.github.com directly) ----------
-const GH_API = "https://api.github.com";
-const SOURCE_REPO = "JackReacher007316/aneean-antenna-ai";
-
-async function ghFetch(path: string, token: string, method = "GET", body?: unknown) {
-  const res = await fetch(`${GH_API}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "Novaa-Antenna-App",
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
-  const text = await res.text();
-  let data: unknown = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = text;
-  }
-  return { status: res.status, ok: res.ok, data, headers: res.headers };
-}
-
-function friendlyGhError(status: number, data: unknown): string {
-  const d = (data || {}) as { message?: string; errors?: { message?: string }[] };
-  if (status === 401) return "Bad credentials — token is invalid or expired. Generate a new token with repo scope.";
-  if (status === 403 || status === 404) {
-    const m = d.message || "";
-    if (/Resource not accessible|permissions/i.test(m)) return `${m} (Make sure your token has 'repo' scope, or fine-grained 'Contents: Read and write'.)`;
-    return `${m || "Access denied / not found"} — check repo name, branch, and token permissions (${status}).`;
-  }
-  return d.errors?.[0]?.message ? `${d.message}: ${JSON.stringify(d.errors[0])}` : d.message || `GitHub API error (${status})`;
-}
-
-interface PushFile {
-  path: string;
-  content: string;
-}
-
-const TEXT_FILE_RE = /\.(ts|tsx|css|json|mjs|md|svg|py|yml|yaml|txt)$/;
-
-async function fetchWebsiteFilesFromSource(): Promise<PushFile[]> {
-  const treeRes = await fetch(`${GH_API}/repos/${SOURCE_REPO}/git/trees/main?recursive=1`, {
-    headers: { Accept: "application/vnd.github+json" },
-  });
-  if (!treeRes.ok) throw new Error(`Source tree fetch failed (${treeRes.status})`);
-  const tree = (await treeRes.json()) as { tree?: { path: string; type: string }[] };
-  const wanted = (tree.tree || []).filter(
-    t =>
-      t.type === "blob" &&
-      (TEXT_FILE_RE.test(t.path) || t.path === ".env.example" || t.path === ".gitignore") &&
-      t.path !== "package-lock.json" &&
-      !t.path.startsWith(".next/")
-  ).slice(0, 200);
-  const files: PushFile[] = [];
-  for (let i = 0; i < wanted.length; i += 10) {
-    const chunk = wanted.slice(i, i + 10);
-    const results = await Promise.all(
-      chunk.map(async t => {
-        const rawUrl = `https://raw.githubusercontent.com/${SOURCE_REPO}/main/${t.path.split("/").map(encodeURIComponent).join("/")}`;
-        const r = await fetch(rawUrl);
-        return r.ok ? { path: t.path, content: await r.text() } : null;
-      })
-    );
-    for (const f of results) if (f) files.push(f);
-  }
-  return files;
-}
-
-function buildExportFiles(opts: {
-  fileName: string;
-  specRows?: SpecRow[];
-  matlabCode: string;
-  pythonCode: string;
-  report: unknown;
-}): PushFile[] {
-  const md = [
-    `# Novaa Antenna Analysis — ${opts.fileName}`,
-    "",
-    `Exported from **Novaa Antenna** (GLM-5.3 Flash + Kimi K3 clubbed engine).`,
-    "",
-    "## Antenna Specifications",
-    "",
-    "| Parameter | Value |",
-    "| --- | --- |",
-    ...(opts.specRows || []).map(r => `| ${r.parameter.replace(/\|/g, "/")} | ${r.value.replace(/\|/g, "/")} |`),
-    "",
-    "## Files in this push",
-    "- `matlab/antenna_simulation.m` — run in MATLAB R2024b (S11, VSWR, polar, Smith)",
-    "- `python/antenna_sim.py` — run in Anaconda `antenna-env` (`conda activate antenna-env && python antenna_sim.py`)",
-    "- `report.json` — full extracted metrics, geometry and suggestions",
-  ].join("\n");
-  return [
-    { path: "README.md", content: md },
-    { path: "matlab/antenna_simulation.m", content: opts.matlabCode },
-    { path: "python/antenna_sim.py", content: opts.pythonCode },
-    { path: "report.json", content: JSON.stringify(opts.report, null, 2) },
-  ];
-}
-
-async function githubHandle(method: string, body: AnyObj, headers: Headers): Promise<Response> {
-  if (method === "GET") return json({ envTokenConfigured: false });
-  const token = String(headers.get("x-gh-token") || body.token || readSyncToken() || "").trim();
-  const action = String(body.action || "connect");
-  if (!token) {
-    return json({
-      ok: false,
-      missingToken: true,
-      error: "Connect with a GitHub Personal Access Token (click Connect GitHub).",
-    });
-  }
-  if (action === "connect") {
-    const u = await ghFetch("/user", token);
-    if (!u.ok) return json({ ok: false, error: friendlyGhError(u.status, u.data) });
-    const d = u.data as Record<string, unknown>;
-    return json({
-      ok: true,
-      user: {
-        login: d.login,
-        name: d.name,
-        avatar: d.avatar_url,
-        htmlUrl: d.html_url,
-        publicRepos: d.public_repos,
-        totalPrivateRepos: d.total_private_repos,
-      },
-      scopes: u.headers.get("x-oauth-scopes") || "token scopes",
-    });
-  }
-  if (action === "repos") {
-    const r = await ghFetch("/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member", token);
-    if (!r.ok) return json({ ok: false, error: friendlyGhError(r.status, r.data) });
-    const repos = ((r.data || []) as Record<string, unknown>[]).map(x => ({
-      fullName: x.full_name,
-      name: x.name,
-      owner: (x.owner as Record<string, unknown>)?.login,
-      defaultBranch: x.default_branch,
-      private: x.private,
-      htmlUrl: x.html_url,
-      description: x.description || "",
-    }));
-    return json({ ok: true, repos });
-  }
-  if (action === "createRepo") {
-    const name = String(body.name || "novaa-antenna").replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 80);
-    const c = await ghFetch("/user/repos", token, "POST", {
-      name,
-      description: String(body.description || "Novaa Antenna — GLM-5.3 Flash + Kimi K3 antenna studio"),
-      private: Boolean(body.privateRepo),
-      auto_init: true,
-    });
-    if (!c.ok) {
-      const d = c.data as { errors?: { message?: string }[] };
-      if (c.status === 422 && Array.isArray(d?.errors) && d.errors.some(e => String(e.message || "").includes("already exists"))) {
-        return json({ ok: false, exists: true, name, error: `Repository "${name}" already exists on your account — select it from the dropdown above to push into it.` });
-      }
-      return json({ ok: false, error: friendlyGhError(c.status, c.data) });
-    }
-    const d = c.data as Record<string, unknown>;
-    return json({
-      ok: true,
-      repo: {
-        fullName: d.full_name,
-        name: d.name,
-        owner: (d.owner as Record<string, unknown>)?.login,
-        defaultBranch: d.default_branch || "main",
-        private: d.private,
-        htmlUrl: d.html_url,
-      },
-    });
-  }
-  if (action === "push") {
-    const repoFullName = String(body.repoFullName || body.repo || "").trim();
-    if (!/^[^\/\s]+\/[^\/\s]+$/.test(repoFullName)) {
-      return json({ ok: false, error: "Select a repository (owner/repo) or create a new one first." });
-    }
-    const info = await ghFetch(`/repos/${repoFullName}`, token);
-    if (!info.ok) return json({ ok: false, error: friendlyGhError(info.status, info.data) });
-    const infoData = info.data as Record<string, unknown>;
-    const branch = String(body.branch || infoData.default_branch || "main").trim();
-    const branchPath = branch.split("/").map(encodeURIComponent).join("/");
-    const sub = String(body.subfolder || "").replace(/^\/+|\/+$/g, "");
-    const mode = body.mode === "export" ? "export" : "website";
-
-    let files: PushFile[] = [];
-    if (body.modelMode === "option-b-main") {
-      const analysis = (body.analysis || {}) as AnyObj;
-      const design = (body.design || null) as ReturnType<typeof simulateDesign> | null;
-      const fName = String(analysis.fileName || "antenna_design.cst");
-      const bundle = analyzeAntennaImage(fName, Number(analysis.fileSize) || 152000, String(analysis.fileType || "application/octet-stream"));
-      const sim = design || simulateDesign({
-        antennaType: "Patch", frequencyGhz: bundle.freqGhz || 2.4,
-        substrate: "FR4", feedType: "50Ω Microstrip", polarization: "Linear", targetGain: 8,
-        thicknessMm: 1.6, dielectric: 4.4,
-      } as DesignInput);
-      const shape = bundle.shape.split(",")[0];
-      files = buildExportFiles({
-        fileName: fName,
-        specRows: [...bundle.specs, ...bundle.radiation],
-        matlabCode: generateMatlabCode(sim, bundle.freqGhz, shape),
-        pythonCode: generatePythonCode(sim, bundle.freqGhz, shape),
-        report: { bundle, sim, analysis: body.analysis, design: body.design },
-      });
-    } else if (mode === "website") {
-      try {
-        files = await fetchWebsiteFilesFromSource();
-      } catch (e) {
-        return json({ ok: false, error: `Could not load website source files: ${String(e)}` });
-      }
-    } else {
-      const fName = String(body.fileName || "antenna_design.cst");
-      const fSize = Number(body.fileSize) || 152000;
-      const fType = String(body.fileType || "application/octet-stream");
-      const bundle = analyzeAntennaImage(fName, fSize, fType);
-      const sim = simulateDesign({
-        antennaType: String(body.antennaType || "Patch"),
-        frequencyGhz: bundle.freqGhz || 2.4,
-        substrate: "FR4",
-        feedType: "50Ω Microstrip",
-        polarization: "Linear",
-        targetGain: 8,
-        thicknessMm: 1.6,
-        dielectric: 4.4,
-      } as DesignInput);
-      const shape = bundle.shape.split(",")[0];
-      files = buildExportFiles({
-        fileName: fName,
-        specRows: [...bundle.specs, ...bundle.radiation],
-        matlabCode: generateMatlabCode(sim, bundle.freqGhz, shape),
-        pythonCode: generatePythonCode(sim, bundle.freqGhz, shape),
-        report: { bundle, sim },
-      });
-    }
-    if (sub) files = files.map(f => ({ ...f, path: `${sub}/${f.path}` }));
-    files = files.filter(f => !/(^|\/)\.env($|\.(local|production|development)$)/.test(f.path));
-
-    const ref = await ghFetch(`/repos/${repoFullName}/git/ref/heads/${branchPath}`, token);
-    const treeItems = files.map(f => ({ path: f.path, mode: "100644", type: "blob", content: f.content }));
-    const msg = String(body.message || `Novaa Antenna push (${mode === "website" ? "website source" : "antenna export"}) — ${new Date().toISOString()}`).slice(0, 250);
-    let commitSha = "";
-    if (ref.ok && (ref.data as { object?: { sha?: string } })?.object?.sha) {
-      const parentSha = (ref.data as { object: { sha: string } }).object.sha;
-      const parentCommit = await ghFetch(`/repos/${repoFullName}/git/commits/${parentSha}`, token);
-      const baseTree = parentCommit.ok ? (parentCommit.data as { tree?: { sha?: string } })?.tree?.sha : undefined;
-      const treeRes = await ghFetch(`/repos/${repoFullName}/git/trees`, token, "POST", {
-        ...(baseTree ? { base_tree: baseTree } : {}),
-        tree: treeItems,
-      });
-      if (!treeRes.ok) return json({ ok: false, error: friendlyGhError(treeRes.status, treeRes.data) });
-      const commitRes = await ghFetch(`/repos/${repoFullName}/git/commits`, token, "POST", {
-        message: msg,
-        tree: (treeRes.data as { sha: string }).sha,
-        parents: [parentSha],
-      });
-      if (!commitRes.ok) return json({ ok: false, error: friendlyGhError(commitRes.status, commitRes.data) });
-      commitSha = (commitRes.data as { sha: string }).sha;
-      const patch = await ghFetch(`/repos/${repoFullName}/git/refs/heads/${branchPath}`, token, "PATCH", { sha: commitSha, force: false });
-      if (!patch.ok) return json({ ok: false, error: friendlyGhError(patch.status, patch.data) });
-    } else {
-      const treeRes = await ghFetch(`/repos/${repoFullName}/git/trees`, token, "POST", { tree: treeItems });
-      if (!treeRes.ok) return json({ ok: false, error: friendlyGhError(treeRes.status, treeRes.data) });
-      const commitRes = await ghFetch(`/repos/${repoFullName}/git/commits`, token, "POST", {
-        message: msg,
-        tree: (treeRes.data as { sha: string }).sha,
-        parents: [],
-      });
-      if (!commitRes.ok) return json({ ok: false, error: friendlyGhError(commitRes.status, commitRes.data) });
-      commitSha = (commitRes.data as { sha: string }).sha;
-      const createRef = await ghFetch(`/repos/${repoFullName}/git/refs`, token, "POST", { ref: `refs/heads/${branch}`, sha: commitSha });
-      if (!createRef.ok) {
-        const patch2 = await ghFetch(`/repos/${repoFullName}/git/refs/heads/${branchPath}`, token, "PATCH", { sha: commitSha });
-        if (!patch2.ok) return json({ ok: false, error: friendlyGhError(createRef.status, createRef.data) });
-      }
-    }
-    const htmlUrl = String(infoData.html_url || `https://github.com/${repoFullName}`);
-    return json({
-      ok: true,
-      repoUrl: htmlUrl,
-      commitUrl: `${htmlUrl}/commit/${commitSha}`,
-      commitSha,
-      shortSha: commitSha.slice(0, 7),
-      branch,
-      mode,
-      filesCount: files.length,
-      fileCount: files.length,
-      repo: repoFullName,
-      paths: files.map(f => f.path),
-    });
-  }
-  return json({ ok: false, error: "Unknown action" });
-}
-
-
-// ---------- zip endpoints: /api/models/chat, /api/models/vision, /api/github/sync ----------
+// ---------- zip endpoints: /api/models/chat, /api/models/vision ----------
 async function modelsChatHandle(body: AnyObj): Promise<Response> {
   const stored = readZipKeys();
   const keys: ModelKeys = {
@@ -640,182 +208,226 @@ async function modelsChatHandle(body: AnyObj): Promise<Response> {
 
 async function modelsVisionHandle(body: AnyObj): Promise<Response> {
   const stored = readZipKeys();
-  const keys: ModelKeys = {
-    glmKey: String(body.glmKey || stored.glmKey || ""),
-    kimiKey: String(body.kimiKey || stored.kimiKey || ""),
-  };
+  const glmKey = String(body.glmKey || stored.glmKey || "");
+  const kimiKey = String(body.kimiKey || stored.kimiKey || "");
   const fileName = String(body.fileName || "antenna.png");
   const imageDataUrl =
-    typeof body.imageDataUrl === "string" && body.imageDataUrl.length < 2_500_000 ? body.imageDataUrl : undefined;
-  const bundle = analyzeAntennaImage(fileName, 150000, "image/jpeg");
-  const v = await clubbedVision({
-    fileName,
-    fileType: "image/jpeg",
-    imageDataUrl,
-    baseSpecs: bundle.specs.map(r => ({ ...r })),
-    baseRadiation: bundle.radiation.map(r => ({ ...r })),
-    keys,
-  });
-  return json({
-    antennaTypeDetected: v.kimiVision?.antennaType || "Microstrip Patch Antenna",
-    appearanceSummary: v.kimiVision?.summary || "",
-    visibleFeatures: (v.kimiVision?.observations || []).slice(0, 6),
-    portsAndFeed: v.kimiVision?.feeding || "50 \u03a9 feed (extracted from filename geometry)",
-    substrateGuess: v.kimiVision?.substrate || "Low-loss RF laminate (est.)",
-    kimiReview: v.kimiVision?.summary || v.glmInsight?.text || "",
-    kimiSuggestions: (v.kimiVision?.observations || []).slice(2, 6),
-    glmLive: Boolean(v.glmInsight),
-    kimiLive: Boolean(v.kimiRaw?.ok),
-    glmMs: v.glmInsight?.latencyMs || 0,
-    kimiMs: v.kimiRaw?.latencyMs || 0,
-    glmTokens: v.glmInsight?.tokens ?? null,
-    kimiTokens: v.kimiRaw?.tokens ?? null,
-    note: v.ranLive ? undefined : "Built-in physics estimate \u2014 add GLM/Kimi keys in AI Model Club for live vision.",
-  });
-}
+    typeof body.imageDataUrl === "string" && body.imageDataUrl.length < 2_500_000 ? body.imageDataUrl : "";
+  const detectedFreq = Number(body.detectedFreq) || 2.4;
+  const patchL = Number(body.patchL) || 30;
+  const patchW = Number(body.patchW) || 30;
 
-interface SyncFile {
-  path: string;
-  fullPathInRepo: string;
-  kind: string;
-  size: number;
-  content?: string;
-  touchstone?: ReturnType<typeof parseTouchstone>;
-  rawUrl?: string;
-  dataUrl?: string;
-}
+  const empty = {
+    antennaTypeDetected: "Not identified",
+    appearanceSummary: "Image review is not available. Check your GLM or OpenRouter access.",
+    visibleFeatures: [] as string[],
+    portsAndFeed: "Not visible",
+    substrateGuess: "Not visible",
+    kimiReview: "",
+    kimiSuggestions: [] as string[],
+    glmLive: false,
+    kimiLive: false,
+    glmMs: 0,
+    kimiMs: 0,
+    glmTokens: null as number | null,
+    kimiTokens: null as number | null,
+  };
+  if (!glmKey || !imageDataUrl) return json(empty);
 
-async function githubSyncHandle(method: string, body: AnyObj): Promise<Response> {
-  if (method === "GET") {
-    try {
-      const raw = localStorage.getItem(SYNC_MAIN_KEY);
-      return json({ main: raw ? JSON.parse(raw) : null });
-    } catch {
-      return json({ main: null });
-    }
-  }
+  const glmSys = `You are GLM-5.3-Flash multimodal antenna vision specialist. Analyze antenna photos, CAD renders, CST plots and spec screenshots accurately. If given a screenshot with tables or charts, READ THE TEXT IN IT accurately. Return JSON with keys: antennaType (string), summary (string, 1-2 sentences describing what is visible), features (array of 4 short strings of visible features like patch shape, slots, ground plane, symmetry), feeding (string), substrate (string). Do not infer measurements from pixel dimensions. Say "Not visible" if the evidence is missing. Be concise.`;
+  let antennaTypeDetected = "Not identified";
+  let appearanceSummary = "";
+  let visibleFeatures: string[] = [];
+  let portsAndFeed = "Not visible";
+  let substrateGuess = "Not visible";
+  let glmMs = 0;
+  let glmTokens: number | null = null;
   try {
-    const token = String(body.token || readSyncToken() || "").trim();
-    const authHeaders: Record<string, string> = {
-      Accept: "application/vnd.github+json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-    let inp = String(body.repoInput || body.repo || "").trim().replace(/\.git$/, "");
-    inp = inp.replace(/^https?:\/\//i, "").replace(/^github\.com\//i, "").replace(/^\/+|\/+$/g, "");
-    const parts = inp.split("/").filter(Boolean);
-    if (parts.length < 2) {
-      return json({ ok: false, error: "Enter your GitHub repository URL or owner/repo (for example github.com/username/repo)" });
-    }
-    const owner = parts[parts.length - 2];
-    const repo = parts[parts.length - 1];
-    const fullName = `${owner}/${repo}`;
-    const repoRes = await fetch(`${GH_API}/repos/${fullName}`, { headers: authHeaders });
-    if (!repoRes.ok) {
-      return json({ ok: false, error: `GitHub repo not found or access denied (${repoRes.status}). For private repos paste a PAT token.` });
-    }
-    const repoData = (await repoRes.json()) as { default_branch?: string; html_url?: string };
-    let branch = String(body.branchInput || body.branch || "").trim();
-    if (!branch || branch === "auto") branch = repoData.default_branch || "main";
-    const folder = String(body.folderInput || body.folder || "").replace(/^\/+|\/+$/g, "");
-    const treeRes = await fetch(
-      `${GH_API}/repos/${fullName}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
-      { headers: authHeaders }
-    );
-    if (!treeRes.ok) {
-      return json({ ok: false, error: `Could not read branch "${branch}" (${treeRes.status}).` });
-    }
-    const tree = (await treeRes.json()) as { tree?: { path: string; type: string; size?: number }[] };
-    const prefix = folder ? `${folder}/` : "";
-    const blobs = (tree.tree || []).filter(t => t.type === "blob" && (!folder || t.path.startsWith(prefix)));
-    const kindOf = (path: string): string =>
-      /\.m$/i.test(path) ? "matlab" :
-      /\.cst$/i.test(path) ? "cst" :
-      /\.s[1-4]p$/i.test(path) ? "touchstone" :
-      /\.py$/i.test(path) ? "python" :
-      /\.(png|jpe?g|webp|svg|gif|bmp)$/i.test(path) ? "image" :
-      /\.(ts|tsx|js|jsx|json|md|txt|html|css|yml|yaml)$/i.test(path) ? "code" : "other";
-    const rawUrlOf = (path: string) =>
-      `https://raw.githubusercontent.com/${fullName}/${branch}/${path.split("/").map(encodeURIComponent).join("/")}`;
-    const CAPS: Record<string, number> = { matlab: 30, touchstone: 20, cst: 40, python: 25, image: 16, code: 40 };
-    const counts: Record<string, number> = {};
-    const allFiles: { path: string; size: number; kind: string }[] = [];
-    const byKind: Record<string, SyncFile[]> = { matlab: [], cst: [], touchstone: [], python: [], image: [], code: [] };
-    const toFetch: SyncFile[] = [];
-    for (const t of blobs) {
-      const relPath = folder ? t.path.slice(prefix.length) : t.path;
-      const kind = kindOf(t.path);
-      allFiles.push({ path: relPath, size: t.size || 0, kind });
-      if (!(kind in byKind)) continue;
-      if ((counts[kind] || 0) >= (CAPS[kind] || 0)) continue;
-      counts[kind] = (counts[kind] || 0) + 1;
-      const sf: SyncFile = {
-        path: relPath,
-        fullPathInRepo: t.path,
-        kind,
-        size: t.size || 0,
-        rawUrl: rawUrlOf(t.path),
-      };
-      byKind[kind].push(sf);
-      if ((kind === "matlab" || kind === "python" || kind === "code" || kind === "touchstone") && (t.size || 0) <= 250000) {
-        toFetch.push(sf);
-      }
-    }
-    for (let i = 0; i < toFetch.length; i += 8) {
-      await Promise.all(
-        toFetch.slice(i, i + 8).map(async sf => {
-          try {
-            const r = await fetch(sf.rawUrl as string);
-            if (!r.ok) return;
-            sf.content = await r.text();
-            if (sf.kind === "touchstone") sf.touchstone = parseTouchstone(sf.content, sf.path);
-          } catch {}
-        })
-      );
-    }
-    let commitSha = "";
-    let commitUrl = `https://github.com/${fullName}/tree/${branch}`;
+    const t0 = Date.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 60000);
+    let text = "";
     try {
-      const cRes = await fetch(`${GH_API}/repos/${fullName}/commits/${encodeURIComponent(branch)}`, { headers: authHeaders });
-      if (cRes.ok) {
-        const c = (await cRes.json()) as { sha?: string; html_url?: string };
-        commitSha = c.sha || "";
-        commitUrl = c.html_url || commitUrl;
-      }
-    } catch {}
-    let allBranches: string[] = [];
+      const r = await fetch("https://api.z.ai/api/paas/v4/chat/completions", {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${glmKey}` },
+        body: JSON.stringify({
+          model: "glm-5.3-flash",
+          thinking: { type: "enabled" },
+          reasoning_effort: "low",
+          max_tokens: 1500,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: glmSys },
+            {
+              role: "user",
+              content: [
+                { type: "image_url", image_url: { url: imageDataUrl } },
+                {
+                  type: "text",
+                  text: `Inspect this antenna-related image (file: ${fileName}). Identify the antenna type, physical geometry, ports/feed and substrate/material cues. Also mention if it shows farfield polar patterns, S-parameters or a dimension table. Respond in JSON.`,
+                },
+              ],
+            },
+          ],
+        }),
+      });
+      if (!r.ok) throw new Error(`GLM vision failed (${r.status})`);
+      const payload = (await r.json()) as { choices?: { message?: { content?: string } }[]; usage?: { total_tokens?: number } };
+      text = payload.choices?.[0]?.message?.content || "";
+      glmTokens = payload.usage?.total_tokens ?? null;
+    } finally {
+      clearTimeout(timer);
+    }
+    glmMs = Date.now() - t0;
+    let parsed: Record<string, unknown> = {};
     try {
-      const bRes = await fetch(`${GH_API}/repos/${fullName}/branches?per_page=100`, { headers: authHeaders });
-      if (bRes.ok) allBranches = ((await bRes.json()) as { name: string }[]).map(b => b.name);
+      const m = text.match(/\{[\s\S]*\}/);
+      parsed = m ? (JSON.parse(m[0]) as Record<string, unknown>) : {};
     } catch {}
-    const payload = {
-      owner,
-      repo,
-      fullName,
-      repoUrl: repoData.html_url || `https://github.com/${fullName}`,
-      branch,
-      allBranches,
-      folder,
-      commitSha,
-      commitUrl,
-      rootIsGitRepo: true,
-      allFiles,
-      matlabFiles: byKind.matlab,
-      touchstoneFiles: byKind.touchstone,
-      cstFiles: byKind.cst,
-      pythonFiles: byKind.python,
-      imageFiles: byKind.image,
-      codeFiles: byKind.code,
-      note: `Pulled ${blobs.length} files from GitHub branch "${branch}"${folder ? ` (folder "${folder}")` : ""}${commitSha ? ` at commit ${commitSha.slice(0, 7)}` : ""} (browser sync).`,
-      syncedAt: new Date().toISOString(),
-    };
-    try {
-      localStorage.setItem(SYNC_MAIN_KEY, JSON.stringify({ githubRepo: fullName, githubBranch: branch }));
-      if (typeof body.token === "string" && body.token.trim()) localStorage.setItem(SYNC_TOKEN_KEY, body.token.trim());
-    } catch {}
-    return json({ ok: true, data: payload });
-  } catch (e) {
-    return json({ ok: false, error: e instanceof Error ? e.message : String(e) });
+    antennaTypeDetected = String(parsed.antennaType || parsed.antenna_type || "Detected Antenna");
+    appearanceSummary = String(parsed.summary || text.slice(0, 500));
+    visibleFeatures = Array.isArray(parsed.features) ? parsed.features.slice(0, 6).map(String) : [];
+    portsAndFeed = String(parsed.feeding || parsed.feed || "Not visible");
+    substrateGuess = String(parsed.substrate || "Not visible");
+  } catch {
+    return json(empty);
   }
+
+  let kimiReview = "";
+  let kimiSuggestions: string[] = [];
+  let kimiLive = false;
+  let kimiMs = 0;
+  let kimiTokens: number | null = null;
+  if (kimiKey) {
+    const kimiSys = `You are Kimi K3, senior antenna/RF engineer at Novaa Antenna Studio. Given visual extraction and geometry numbers, give a sharp expert engineering assessment (max 120 words) and 3 concise, specific improvement actions.`;
+    const kPrompt = `Visual finding: ${antennaTypeDetected} — ${appearanceSummary}\nPorts/feed: ${portsAndFeed}. Substrate: ${substrateGuess}.\nThese are separate preview assumptions, not measurements: f0 = ${detectedFreq} GHz, patch = ${patchL} × ${patchW} mm.\nGive: (1) A 2–3 sentence engineering review of this antenna's expected directivity, polarization purity and bandwidth, and (2) exactly 3 bullet-pointed improvement suggestions (each under 16 words, starting with "- ").`;
+    try {
+      const k = await callKimi({ kimiKey }, kPrompt, kimiSys);
+      kimiLive = k.ok;
+      kimiMs = k.latencyMs;
+      kimiTokens = k.tokens ?? null;
+      const lines = k.text.split("\n").map((l) => l.trim()).filter(Boolean);
+      kimiSuggestions = lines.filter((l) => /^[-•*]/.test(l)).map((l) => l.replace(/^[-•*]\s*/, "")).slice(0, 3);
+      const nonBullets = lines.filter((l) => !/^[-•*]/.test(l) && !/^\d+[.)]/.test(l)).join(" ");
+      kimiReview = nonBullets || k.text;
+    } catch {
+      kimiReview = "Kimi is unavailable. Only the image review is shown.";
+    }
+  }
+
+  return json({
+    antennaTypeDetected,
+    appearanceSummary,
+    visibleFeatures,
+    portsAndFeed,
+    substrateGuess,
+    kimiReview,
+    kimiSuggestions,
+    glmLive: true,
+    kimiLive,
+    glmMs,
+    kimiMs,
+    glmTokens,
+    kimiTokens,
+  });
+}
+
+// ---------- ai-core / cache / kit / astra (static mirrors) ----------
+const aiSession: {
+  memory: Record<string, unknown>;
+  activity: { id: number; kind: string; message: string; at: string }[];
+  seq: number;
+} = { memory: {}, activity: [], seq: 0 };
+
+function aiLog(kind: string, message: string) {
+  aiSession.activity.unshift({ id: ++aiSession.seq, kind, message, at: new Date().toISOString() });
+  aiSession.activity = aiSession.activity.slice(0, 40);
+}
+
+function aiCoreHandle(method: string, body: AnyObj): Response {
+  if (method === "GET") {
+    return json({
+      ok: true,
+      engine: "Novaa Antenna Core AI (built-in, keyless, always-on)",
+      memory: aiSession.memory,
+      autoSort: aiSession.memory.autoSort !== false,
+      items: [],
+      groups: {},
+      activity: aiSession.activity,
+      serverTime: new Date().toISOString(),
+    });
+  }
+  const action = String(body.action || "chat");
+  if (action === "ping")
+    return json({ ok: true, engine: "novaa-core", time: new Date().toISOString(), autoSort: aiSession.memory.autoSort !== false });
+  if (action === "setAutoSort") {
+    aiSession.memory.autoSort = Boolean(body.enabled);
+    if (body.log !== false)
+      aiLog("settings", body.enabled ? "Full-time AI auto-sort enabled" : "Auto-sort paused (AI assistant still available)");
+    return json({ ok: true, autoSort: Boolean(body.enabled) });
+  }
+  if (action === "clearMemory") {
+    aiSession.memory = {};
+    aiSession.activity = [];
+    aiLog("settings", "AI memory and organizer cleared");
+    return json({ ok: true });
+  }
+  if (action === "log") {
+    const message = String(body.message || "").slice(0, 500);
+    if (message) aiLog(String(body.kind || "info").slice(0, 60), message);
+    return json({ ok: true });
+  }
+  if (action === "organize") {
+    const organized = organizeWorkspace((body.snapshot || {}) as WorkspaceSnapshot);
+    if (body.logActivity === true || body.reason === "manual") aiLog("sort", organized.summary);
+    return json({ ok: true, organized });
+  }
+  const message = String(body.message || "").trim();
+  if (!message) return json({ error: "message required" }, 400);
+  const result = runAiCore(message.slice(0, 6000), (body.context || {}) as WorkspaceSnapshot);
+  if (result.remember) Object.assign(aiSession.memory, result.remember);
+  return json({ ok: true, ...result, engine: "novaa-core-keyless" });
+}
+
+function cacheClearHandle(headers: Headers): Response {
+  const requestType = headers.get("x-novaa-cache");
+  if (requestType !== "reset" && requestType !== "upgrade") {
+    return json({ error: "Start the cache reset from Novaa Antenna." }, 403);
+  }
+  return new Response(JSON.stringify({ ok: true, revalidated: requestType === "reset" }), {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "private, no-store, max-age=0",
+      "Clear-Site-Data": '"cache"',
+    },
+  });
+}
+
+async function downloadKitHandle(pathname: string): Promise<Response> {
+  const prefix = pathname.slice(0, pathname.indexOf("/api/"));
+  const res = await fetch(`${prefix}/downloads/Novaa_OptionA_Kit.zip`);
+  if (!res.ok) return json({ error: "Desktop kit is not available on this deployment." }, 404);
+  const blob = await res.blob();
+  return new Response(blob, {
+    headers: {
+      "Content-Type": "application/zip",
+      "Content-Disposition": 'attachment; filename="Novaa_OptionA_Kit.zip"',
+    },
+  });
+}
+
+function astraHandle(method: string, body: AnyObj): Response {
+  if (method === "GET") return json({ model: "gpt-6.3-astra", effort: "max", configured: false });
+  if (String(body.action || "") === "check") {
+    return json({
+      ok: false,
+      accessible: false,
+      error: "Astra cloud access needs a server deployment with an API key. The built-in Novaa Antenna Core AI works right here without any key.",
+    });
+  }
+  return json({ ok: false, error: "Astra cloud is unavailable on the static site. Use the built-in Novaa Antenna Core AI." });
 }
 
 // ---------- router ----------
@@ -824,7 +436,7 @@ async function handleApi(pathname: string, method: string, body: AnyObj, headers
     return json({
       ok: true,
       db: "static_browser",
-      detail: "Static GitHub Pages mode — saved projects live in this browser (localStorage).",
+      detail: "Static site mode — saved projects live in this browser (localStorage).",
       checkedAt: new Date().toISOString(),
     });
   }
@@ -857,15 +469,60 @@ async function handleApi(pathname: string, method: string, body: AnyObj, headers
   }
   if (pathname.endsWith("/api/analyze")) {
     if (method === "GET") return json(readStore(ANALYSES_KEY));
-    const fileName = String(body.fileName || "");
-    if (!fileName) return json({ error: "fileName required" }, 400);
-    const fileSize = Number(body.fileSize) || 1024;
-    const fileType = String(body.fileType || "application/octet-stream");
-    const result = analyzeFileSimulation(fileName, fileSize, fileType);
-    const cst = analyzeAntennaImage(fileName, fileSize, fileType);
+    const fileName = String(body.fileName || "").slice(0, 500);
+    if (!fileName.trim()) return json({ error: "Choose a file to analyze." }, 400);
+    const fileType = String(body.fileType || "unknown").slice(0, 100);
+    const fileSize = Math.max(0, Math.min(2147483647, Math.floor(Number(body.fileSize) || 0)));
+    const data = typeof body.touchstoneText === "string" ? body.touchstoneText : "";
+    if (data.length > 8000000) return json({ error: "Use a sweep under 8 MB." }, 413);
+    const network = /\.s[123]p$/i.test(fileName);
+    const csv = /\.csv$/i.test(fileName);
+    const ts = network ? parseTouchstone(data, fileName) : data ? parseCsvSweep(data) : null;
+    if (!ts && (network || csv))
+      return json(
+        {
+          error: network
+            ? "No valid S-parameter sweep. Use a full-matrix Touchstone file with at least two frequency samples."
+            : "Expected frequency and S11 (negative dB) in the first two CSV columns, with at least two rows.",
+        },
+        422,
+      );
+    const design: Design = checkDesign(body.design as Design) ? { ...DEFAULT_DESIGN } : { ...(body.design as Design) };
+    const hint = fileName.match(/(\d+(?:\.\d+)?)\s*(ghz|mhz)/i);
+    const freqHint = hint ? Number(hint[1]) * (hint[2].toLowerCase() === "ghz" ? 1 : 0.001) : null;
+    const topology = ANTENNAS.find((x) => fileName.toLowerCase().includes(x.id.toLowerCase()));
+    if (topology) design.antennaType = topology.id;
+    if (freqHint && freqHint >= 0.1 && freqHint <= 40) design.frequencyGhz = freqHint;
+    if (ts && ts.minFreqGhz >= 0.1 && ts.minFreqGhz <= 40) design.frequencyGhz = ts.minFreqGhz;
+    design.name = fileName.replace(/\.[^/.]+$/, "").slice(0, 115) || "Uploaded design";
+    const model = simulateDesign(design);
+    const result = {
+      fileName,
+      fileType,
+      fileSize,
+      design,
+      typeHint: topology?.name,
+      freqHint,
+      source: ts ? "sweep" : "reference",
+      isImage: fileType.startsWith("image/"),
+      isCST: /\.cst$/i.test(fileName),
+      antennaType: typeName(design.antennaType),
+      detectedFreq: ts?.minFreqGhz ?? design.frequencyGhz,
+      s11: ts?.minS11 ?? model.s11,
+      vswr: ts?.minVsWR ?? model.vswr,
+      bandwidthGhz: ts?.bw10DbGhz ?? model.bandwidthGhz,
+      gain: ts ? null : model.gain,
+      efficiency: ts ? null : model.efficiency,
+      s11Curve: ts?.points ?? model.s11Curve,
+      realTouchstone: Boolean(network && ts),
+      touchstone: ts,
+      model: ts ? null : model,
+      geometry: ts ? null : { patchL: model.patch.L, patchW: model.patch.W, erGuess: design.dielectric },
+    };
+    const id = Date.now();
     const rows = readStore<AnyObj>(ANALYSES_KEY);
     rows.unshift({
-      id: Date.now(),
+      id,
       fileName,
       fileType,
       fileSize,
@@ -874,31 +531,35 @@ async function handleApi(pathname: string, method: string, body: AnyObj, headers
       s11Db: result.s11,
       vswr: result.vswr,
       efficiency: result.efficiency,
-      result,
+      result: {
+        design,
+        source: result.source,
+        bandwidthGhz: result.bandwidthGhz,
+        s11Curve: result.s11Curve.slice(0, 10000),
+      },
       createdAt: new Date().toISOString(),
     });
     writeStore(ANALYSES_KEY, rows);
-    return json({ ...result, cst });
+    return json({ ...result, id });
   }
-  if (pathname.endsWith("/api/ai-chat")) {
-    const reply = aiReply(String(body.message || ""), body.context as { freq?: number; type?: string; gain?: number; s11?: number });
-    const confidence = 0.88 + Math.random() * 0.11;
-    return json({ reply, confidence: Number(confidence.toFixed(3)), model: "AntennaAI-v3 (12.4k CST runs)" });
-  }
-  if (pathname.endsWith("/api/anaconda")) return anacondaHandle(body);
   if (pathname.endsWith("/api/matlab-verify")) {
-    const fileName = String(body.fileName || "cross_patch_antenna_4.8GHz.cst");
-    const fileSize = Number(body.fileSize) || 152000;
-    const fileType = String(body.fileType || "application/octet-stream");
-    const bundle = analyzeAntennaImage(fileName, fileSize, fileType);
-    return json({ ok: true, bundle, verify: verifyWithMATLAB(bundle) });
+    return json(
+      {
+        ok: false,
+        verified: false,
+        error: "Use Connect solvers in Studio to pair your MATLAB installation. File metadata alone cannot verify a design.",
+        kit: "/api/download-kit",
+      },
+      409,
+    );
   }
-  if (pathname.endsWith("/api/matlab")) return matlabHandle(body);
   if (pathname.endsWith("/api/models/chat")) return modelsChatHandle(body);
   if (pathname.endsWith("/api/models/vision")) return modelsVisionHandle(body);
-  if (pathname.endsWith("/api/github/sync")) return githubSyncHandle(method, body);
+  if (pathname.endsWith("/api/ai-core")) return aiCoreHandle(method, body);
+  if (pathname.endsWith("/api/cache/clear")) return cacheClearHandle(headers);
+  if (pathname.endsWith("/api/download-kit")) return downloadKitHandle(pathname);
+  if (pathname.endsWith("/api/models/astra")) return astraHandle(method, body);
   if (pathname.endsWith("/api/models")) return modelsHandle(body, headers);
-  if (pathname.endsWith("/api/github")) return githubHandle(method, body, headers);
   return null;
 }
 

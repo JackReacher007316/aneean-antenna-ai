@@ -1,23 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./globals.css";
 import StaticApiShim from "@/components/StaticApiShim";
 
 export const metadata: Metadata = {
-  title: "NOVAA ANTENNA — GLM-5.3 Flash × Kimi K3 Antenna Studio",
+  title: "NOVAA ANTENNA — RF Design Studio",
   description:
-    "Clubbed GLM-5.3 Flash and Kimi K3 AI antenna studio: upload photos/CST, get farfield directivity & S-parameter figures, real MATLAB & CST solver verification.",
-  icons: { icon: "/favicon.svg" },
-  openGraph: {
-    title: "NOVAA ANTENNA — GLM-5.3 Flash × Kimi K3 Antenna Studio",
-    description:
-      "Upload antenna photos/CST files and get farfield directivity, S-parameters, Smith charts and MATLAB-verified reports.",
-    type: "website",
-  },
+    "Design antennas, explore radiation patterns, analyze measured S-parameters and connect your MATLAB and CST workspace.",
+  applicationName: "Novaa Antenna",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#060a14",
+  themeColor: "#0c0d0f",
   width: "device-width",
   initialScale: 1,
 };
@@ -25,7 +21,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="bg-[#060a14] text-slate-100 antialiased"><StaticApiShim />{children}</body>
+      <body>
+        <StaticApiShim />
+        {children}
+      </body>
     </html>
   );
 }

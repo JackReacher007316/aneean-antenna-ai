@@ -1,12 +1,13 @@
-import { NextRequest, NextResponse } from "next/server";
-import { aiReply } from "@/lib/antenna";
+import { runAiCore } from "@/lib/aiCore";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
-  const { message, context } = await req.json();
-  const reply = aiReply(message || "", context);
-  // Simulate AI latency + confidence
-  const confidence = 0.88 + Math.random() * 0.11;
-  return NextResponse.json({ reply, confidence: Number(confidence.toFixed(3)), model: "AntennaAI-v3 (12.4k CST runs)" });
+export async function POST(req: Request) {
+  const body = await req.json().catch(() => null);
+  const message = String(body?.message || "")
+    .trim()
+    .slice(0, 4000);
+  if (!message) return Response.json({ error: "Enter a question." }, { status: 400 });
+  const result = runAiCore(message, body.context || {});
+  return Response.json({ reply: result.reply, actions: result.actions, model: "Novaa Antenna Core" });
 }

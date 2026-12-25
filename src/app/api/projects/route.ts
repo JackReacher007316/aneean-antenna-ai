@@ -1,16 +1,14 @@
-import { NextResponse } from "next/server";
-import { getDb } from "@/db";
+import { db } from "@/db";
 import { projects } from "@/db/schema";
+import { desc } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const db = getDb();
-    if (!db) return NextResponse.json([]);
-    const rows = await db.select().from(projects).orderBy(projects.id).limit(50);
-    return NextResponse.json(rows);
+    const rows = await db.select().from(projects).orderBy(desc(projects.id));
+    return Response.json(rows);
   } catch {
-    return NextResponse.json([]);
+    return Response.json({ error: "Unable to load saved projects. Please try refreshing." }, { status: 503 });
   }
 }

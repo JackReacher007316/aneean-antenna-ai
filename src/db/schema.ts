@@ -36,3 +36,30 @@ export const chatLogs = pgTable("chat_logs", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Full-time built-in AI Core (keyless): persistent memory, auto-sorted organizer, activity log
+export const aiMemory = pgTable("ai_memory", {
+  key: varchar("key", { length: 100 }).primaryKey(),
+  value: jsonb("value"),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const aiItems = pgTable("ai_items", {
+  id: serial("id").primaryKey(),
+  refKey: varchar("ref_key", { length: 300 }).notNull().unique(),
+  category: varchar("category", { length: 80 }).notNull(),
+  title: text("title").notNull(),
+  summary: text("summary"),
+  tags: jsonb("tags"),
+  source: varchar("source", { length: 120 }),
+  priority: varchar("priority", { length: 20 }).notNull().default("Normal"),
+  meta: jsonb("meta"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const aiActivity = pgTable("ai_activity", {
+  id: serial("id").primaryKey(),
+  kind: varchar("kind", { length: 60 }).notNull().default("info"),
+  message: text("message").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
