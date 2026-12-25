@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
+import StaticApiShim from "@/components/StaticApiShim";
 
 export const metadata: Metadata = {
   title: "ANEEAN AI LAB — GLM-5.3 Flash × Kimi K3 Antenna Studio",
@@ -24,7 +25,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="bg-[#060a14] text-slate-100 antialiased">{children}</body>
+      <body className="bg-[#060a14] text-slate-100 antialiased"><StaticApiShim />{children}</body>
     </html>
   );
 }
