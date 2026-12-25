@@ -6,9 +6,6 @@ import {
   RefreshCw, Lock, KeyRound, FolderGit2, FileCode, ShieldCheck, Search,
 } from "lucide-react";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
-
 function GitHubIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
@@ -46,16 +43,7 @@ export default function GitHubPanel({ files, currentFileName }: {
   const [isPrivate, setIsPrivate] = useState(false);
   const [creating, setCreating] = useState(false);
 
-  useEffect(() => {
-    fetch("/api/github").then(r => r.json()).then(d => setEnvToken(Boolean(d.envTokenConfigured))).catch(() => {});
-    try {
-      const saved = sessionStorage.getItem("aneean_gh_token");
-      if (saved) { setToken(saved); setTokenInSession(true); connectWith(saved); }
-    } catch {}
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const connectWith = async (tok: string) => {
+  async function connectWith(tok: string) {
     setConnecting(true); setError("");
     try {
       const r = await fetch("/api/github", {
@@ -72,9 +60,9 @@ export default function GitHubPanel({ files, currentFileName }: {
       await fetchRepos(tok);
     } catch { setError("Network error while contacting GitHub."); }
     setConnecting(false);
-  };
+  }
 
-  const fetchRepos = async (tok?: string) => {
+  async function fetchRepos(tok?: string) {
     setLoadingRepos(true);
     try {
       const r = await fetch("/api/github", {
@@ -91,7 +79,29 @@ export default function GitHubPanel({ files, currentFileName }: {
       }
     } catch {}
     setLoadingRepos(false);
-  };
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await fetch("/api/github");
+        const d = await r.json();
+        if (!cancelled) setEnvToken(Boolean(d.envTokenConfigured));
+      } catch {}
+    })();
+    // Restore a token saved earlier in this browser session (client-only).
+    // setState runs in an async callback, never synchronously in the effect.
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const saved = sessionStorage.getItem("aneean_gh_token");
+        if (saved) { setToken(saved); setTokenInSession(true); void connectWith(saved); }
+      } catch {}
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const disconnect = () => {
     setUser(null); setToken(""); setRepos([]); setSelectedRepo(""); setPushResult(null);
@@ -149,7 +159,7 @@ export default function GitHubPanel({ files, currentFileName }: {
 
   return (
     <div className="fade-up space-y-6">
-      <div className="grid gap-5 lg:grid-cols-[420px_1fr]">
+      <div className="grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
         {/* Left column: connect + account */}
         <div className="space-y-4">
           <div className="glass rounded-3xl p-5">
@@ -159,7 +169,10 @@ export default function GitHubPanel({ files, currentFileName }: {
             {user ? (
               <div className="mt-4 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
                 <div className="flex items-center gap-3">
-                  {user.avatar && <img src={user.avatar} alt={user.login} className="h-12 w-12 rounded-full border-2 border-emerald-400" />}
+                  {user.avatar && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={user.avatar} alt={user.login} className="h-12 w-12 rounded-full border-2 border-emerald-400" />
+                  )}
                   <div>
                     <p className="font-black text-white">{user.name || user.login} <CheckCircle2 className="inline h-4 w-4 text-emerald-300" /></p>
                     <a href={user.htmlUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold text-emerald-300 hover:underline">@{user.login} <ExternalLink className="h-3 w-3" /></a>
@@ -195,7 +208,7 @@ export default function GitHubPanel({ files, currentFileName }: {
                 <div className="rounded-xl bg-[#060a14] p-3 text-[11px] leading-relaxed text-slate-400">
                   <p className="font-bold text-slate-200">2 steps:</p>
                   <p>1. Click the link above → click green <b>Generate token</b> at bottom (leave <code className="text-cyan-300">repo</code> scope checked).</p>
-                  <p>2. Copy the <code className="text-cyan-300">ghp_...</code> token and paste it above. Token is kept only in your tab session and sent straight to GitHub's API.</p>
+                  <p>2. Copy the <code className="text-cyan-300">ghp_...</code> token and paste it above. Token is kept only in your tab session and sent straight to GitHub&apos;s API.</p>
                 </div>
               </div>
             )}
@@ -227,7 +240,7 @@ export default function GitHubPanel({ files, currentFileName }: {
               <div className="mt-4 rounded-2xl border border-dashed border-[#1e2d4a] bg-[#060a14] p-8 text-center">
                 <GitHubIcon className="mx-auto h-12 w-12 text-slate-600" />
                 <p className="mt-3 font-bold text-white">Connect your GitHub account first</p>
-                <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">Once connected on the left, you'll pick any of your repositories (or create a new one) and push this entire Aneean Antenna AI Lab website with one click.</p>
+                <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">Once connected on the left, you&apos;ll pick any of your repositories (or create a new one) and push this entire Aneean Antenna AI Lab website with one click.</p>
               </div>
             ) : (
               <div className="mt-4 space-y-4">
@@ -261,7 +274,7 @@ export default function GitHubPanel({ files, currentFileName }: {
                     </button>
                     <button onClick={() => setMode("export")} className={`rounded-2xl border p-4 text-left ${mode === "export" ? "border-cyan-400 bg-cyan-400/10" : "border-[#1e2d4a] bg-[#060a14]"}`}>
                       <p className="flex items-center gap-2 text-sm font-bold text-white"><FileCode className="h-4 w-4 text-lime-300" /> Antenna Design Bundle</p>
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">Pushes the current antenna's specs, MATLAB .m script, Anaconda Python script, report.json and README — ready to run.</p>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">Pushes the current antenna&apos;s specs, MATLAB .m script, Anaconda Python script, report.json and README — ready to run.</p>
                     </button>
                   </div>
                 </div>

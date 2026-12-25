@@ -7,8 +7,6 @@ import {
 } from "lucide-react";
 import { ModelKeyConfig, modelKeyHeaders, saveSessionKeys } from "@/lib/clientTypes";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 interface ModelPart {
   modelId: string; provider: string; ok: boolean; text: string; latencyMs: number;
   tokens?: number; status?: string; error?: string; visionUsed?: boolean;

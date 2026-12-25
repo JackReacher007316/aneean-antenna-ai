@@ -2,7 +2,6 @@
 
 import { useRef } from "react";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import type { FarfieldData, SParamData, SpecRow } from "@/lib/matlabStyle";
 
 function downloadPng(svg: SVGSVGElement | null, name: string) {
@@ -63,7 +62,7 @@ export function MatlabWindow({ title, children, onDownload, downloadName }: {
 /** CST-style Farfield Directivity polar plot (dB radial scale, main lobe + 3dB markers) */
 export function FarfieldFigure({ d, label }: { d: FarfieldData; label?: string }) {
   const cx = 400, cy = 330, R = 250;
-  const rOf = (db: number) => ((20 + db) / 20) * R;
+  const rOf = (db: number) => Math.max(0, Math.min(R, ((20 + db) / 20) * R));
   const pos = (theta: number, r: number) => {
     const a = (theta * Math.PI) / 180;
     return [cx + r * Math.sin(a), cy - r * Math.cos(a)];
@@ -143,8 +142,9 @@ export function FarfieldFigure({ d, label }: { d: FarfieldData; label?: string }
 export function SParamFigure({ d, label }: { d: SParamData; label?: string }) {
   const x0 = 84, x1 = 660, y0 = 66, y1 = 470;
   const fMin = d.fStart, fMax = d.fStop, dbMax = 0, dbMin = -40;
-  const X = (f: number) => x0 + ((f - fMin) / (fMax - fMin)) * (x1 - x0);
-  const Y = (db: number) => y0 + ((dbMax - db) / (dbMax - dbMin)) * (y1 - y0);
+  const fSpan = fMax - fMin || 1;
+  const X = (f: number) => x0 + ((f - fMin) / fSpan) * (x1 - x0);
+  const Y = (db: number) => y0 + ((dbMax - Math.max(dbMin, Math.min(dbMax, db))) / (dbMax - dbMin)) * (y1 - y0);
   const p = (vals: number[]) => vals.map((v, i) => `${i === 0 ? "M" : "L"}${X(d.freqs[i]).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
   const xTicks = 11, yTicks = 9;
   return (
@@ -195,7 +195,7 @@ export function SParamFigure({ d, label }: { d: SParamData; label?: string }) {
 /** Dimensions & substrate table (CST-report style) */
 export function SpecTable({ rows, title, accent }: { rows: SpecRow[]; title: string; accent?: string }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#1e2d4a] bg-white">
+    <div className="overflow-x-auto rounded-2xl border border-[#1e2d4a] bg-white">
       <div className="border-b border-slate-200 bg-slate-50 px-5 py-3">
         <h4 className="text-base font-black text-slate-900">{title}</h4>
       </div>
@@ -204,7 +204,7 @@ export function SpecTable({ rows, title, accent }: { rows: SpecRow[]; title: str
           {rows.map((r, i) => (
             <tr key={i} className={i % 2 ? "bg-slate-50/70" : "bg-white"}>
               <td className="w-[46%] border-b border-slate-100 px-5 py-2.5 text-slate-700">{r.parameter}</td>
-              <td className={`border-b border-slate-100 px-5 py-2.5 font-bold ${r.bold ? "text-cyan-700" : "text-slate-900"}`}>{r.value}</td>
+              <td className={`break-words border-b border-slate-100 px-5 py-2.5 font-bold ${r.bold ? "text-cyan-700" : "text-slate-900"}`}>{r.value}</td>
             </tr>
           ))}
         </tbody>

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
+import { getDb } from "@/db";
 import { projects } from "@/db/schema";
 import { simulateDesign, type DesignInput } from "@/lib/antenna";
 
@@ -12,7 +12,8 @@ export async function POST(req: NextRequest) {
 
     if (body.save) {
       try {
-        await db.insert(projects).values({
+        const db = getDb();
+        if (db) await db.insert(projects).values({
           name: body.name || `${body.antennaType} ${body.frequencyGhz}GHz`,
           antennaType: body.antennaType,
           frequencyGhz: body.frequencyGhz,
@@ -34,6 +35,8 @@ export async function POST(req: NextRequest) {
 
 export async function GET() {
   try {
+    const db = getDb();
+    if (!db) return NextResponse.json([]);
     const rows = await db.select().from(projects).orderBy(projects.id).limit(30);
     return NextResponse.json(rows);
   } catch {

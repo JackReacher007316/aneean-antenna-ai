@@ -42,8 +42,12 @@ export function PolarPattern({ points, gain, title }: { points: { angle: number;
 // ---------- Smith Chart ----------
 export function SmithChart({ real, imag, zinR, zinX }: { real: number; imag: number; zinR?: number; zinX?: number }) {
   const cx = 110, cy = 110, R = 90;
-  const px = cx + real * R;
-  const py = cy - imag * R;
+  // Clamp the reflection-coefficient point onto the chart (|Γ| ≤ 1) so it
+  // can never be drawn outside the circle.
+  const mag = Math.hypot(real, imag);
+  const scale = mag > 1 ? 1 / mag : 1;
+  const px = cx + real * scale * R;
+  const py = cy - imag * scale * R;
   return (
     <svg viewBox="0 0 220 220" className="w-full max-w-[220px]">
       <circle cx={cx} cy={cy} r={R} fill="#0b1220" stroke="#334155" strokeWidth="1.5" />
@@ -99,7 +103,7 @@ export function PatternHeatmap({ heatmap, gain }: { heatmap: { thetas: number[];
   }, [heatmap]);
   return (
     <div>
-      <canvas ref={ref} className="w-full rounded-xl border border-[#1e2d4a]" style={{ height: 220 }} />
+      <canvas ref={ref} className="h-auto w-full rounded-xl border border-[#1e2d4a]" style={{ aspectRatio: "640 / 300" }} />
       <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
         <span>φ: 0° → 360° (x) • θ: 0° → 180° (y)</span>
         <span className="flex items-center gap-2">
