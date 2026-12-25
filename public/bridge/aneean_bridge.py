@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-NOVAA Local MATLAB + CST Studio Bridge Agent (v1.2)
+NOVAA Local MATLAB + CST Studio Bridge Agent (v1.3)
 ====================================================
 Runs on the PC where MATLAB and CST Studio Suite are installed.
 Exposes a local JSON HTTP server at http://127.0.0.1:8765 so the NOVAA
@@ -16,6 +16,11 @@ Optional extras for best experience:
     MATLAB Engine API for Python: run <MATLAB>/extern/engines/python/setup.py install
                                   (optional; falls back to `matlab -batch` automatically)
     CST via COM (Windows):        pip install pywin32  (or MATLAB's actxserver fallback works too!)
+
+    MATLAB support: the LATEST releases (R2025b / R2025a / R2024b ...) and every
+    older release. If several MATLAB versions are installed on this PC, the
+    NEWEST one is chosen automatically. R2013b+ runs via `matlab -batch`;
+    even older installs use an automatic legacy (-nodesktop -r) fallback.
 """
 import base64
 import glob
@@ -37,7 +42,7 @@ import urllib.request
 from datetime import datetime
 
 PORT = 8765
-BRIDGE_VERSION = "1.2.0"
+BRIDGE_VERSION = "1.3.0"
 JOBS_ROOT = os.path.join(os.path.expanduser("~"), "novaa_jobs")
 os.makedirs(JOBS_ROOT, exist_ok=True)
 
@@ -53,34 +58,67 @@ LOCK = threading.RLock()
 # ---------------------------------------------------------------------------
 # Discovery of MATLAB and CST Studio Suite on this PC
 # ---------------------------------------------------------------------------
+def _parse_release(tag):
+    """Parse a MATLAB release tag like 'R2024b' -> (2024, 2). 'a' -> 1, 'b' -> 2; else None."""
+    if not tag:
+        return None
+    found = re.findall(r"[Rr](\d{4})([abAB])", str(tag))
+    if not found:
+        return None
+    year, letter = found[-1]
+    return (int(year), 1 if letter.lower() == "a" else 2)
+
+
+def _release_of_path(path):
+    rel = _parse_release(path)
+    if not rel:
+        return None
+    return "R%d%s" % (rel[0], "a" if rel[1] == 1 else "b")
+
+
 def find_matlab_exe():
     global MATLAB_EXE
     if MATLAB_EXE and os.path.isfile(MATLAB_EXE):
         return MATLAB_EXE
+    candidates = []
     which = shutil.which("matlab") or shutil.which("matlab.exe")
     if which:
-        MATLAB_EXE = which
-        return which
-    candidates = []
+        candidates.append(which)
     env_root = os.environ.get("MATLAB_ROOT")
     if env_root:
-        candidates.extend(glob.glob(os.path.join(env_root, "**", "bin", "matlab*"), recursive=False))
+        for pat in ("bin/matlab*", "*/bin/matlab*", "*/*/bin/matlab*"):
+            candidates.extend(glob.glob(os.path.join(env_root, pat)))
     for pattern in [
         r"C:\Program Files\MATLAB\R*\bin\matlab.exe",
+        r"C:\Program Files\MATLAB\*\bin\matlab.exe",
         r"C:\Program Files (x86)\MATLAB\R*\bin\matlab.exe",
-        r"D:\MATLAB\R*\bin\matlab.exe",
+        r"C:\Program Files (x86)\MATLAB\*\bin\matlab.exe",
+        r"C:\MATLAB\R*\bin\matlab.exe",
+        r"C:\MATLAB\*\bin\matlab.exe",
         r"D:\Program Files\MATLAB\R*\bin\matlab.exe",
+        r"D:\Program Files\MATLAB\*\bin\matlab.exe",
+        r"D:\MATLAB\R*\bin\matlab.exe",
+        r"D:\MATLAB\*\bin\matlab.exe",
+        r"E:\Program Files\MATLAB\R*\bin\matlab.exe",
+        r"E:\MATLAB\R*\bin\matlab.exe",
         "/usr/local/MATLAB/R*/bin/matlab",
+        "/usr/local/MATLAB/*/bin/matlab",
         "/opt/MATLAB/R*/bin/matlab",
+        "/opt/MATLAB/*/bin/matlab",
         "/opt/matlab/R*/bin/matlab",
+        "/opt/matlab/*/bin/matlab",
+        "/Applications/MATLAB_R*.app/Contents/MacOS/matlab",
+        "/Applications/MATLAB_*.app/Contents/MacOS/matlab",
         "/Applications/MATLAB_*.app/bin/matlab",
     ]:
         candidates.extend(glob.glob(pattern))
-    candidates = sorted(set(c for c in candidates if os.path.isfile(c)), reverse=True)
-    if candidates:
-        MATLAB_EXE = candidates[0]
-        return MATLAB_EXE
-    return None
+    uniq = [c for c in dict.fromkeys(candidates) if c and os.path.isfile(c)]
+    if not uniq:
+        return None
+    # Latest MATLAB first: sort by parsed release (R2025b > R2024b > R2024a ...), then by path.
+    uniq.sort(key=lambda pth: (_parse_release(pth) or (0, 0), pth), reverse=True)
+    MATLAB_EXE = uniq[0]
+    return MATLAB_EXE
 
 
 def find_cst_python_lib_dirs():
@@ -155,7 +193,8 @@ def matlab_info():
         "exe": exe,
         "engineApiAvailable": engine_avail,
         "engineConnected": MATLAB_ENGINE is not None,
-        "version": MATLAB_VER,
+        "version": MATLAB_VER or _release_of_path(exe),
+        "detectedRelease": _release_of_path(exe),
     }
 
 
@@ -175,30 +214,41 @@ def connect_matlab():
                 MATLAB_ENGINE = matlab.engine.start_matlab()
             out = io.StringIO()
             err = io.StringIO()
-            MATLAB_ENGINE.evalc("disp(version)", nargout=0, stdout=out, stderr=err) if False else None
             # matlab.engine stdout redirect param is stdout=..., stderr=...
             try:
                 MATLAB_ENGINE.eval("v = version;", nargout=0, stdout=out, stderr=err)
             except TypeError:
                 MATLAB_ENGINE.eval("disp(version)", nargout=0)
-            ver = MATLAB_ENGINE.eval("version", nargout=1)
-            MATLAB_VER = str(ver).strip()
-            return {"ok": True, "real": True, "method": "MATLAB Engine API (live persistent session)", "version": MATLAB_VER, "exe": exe}
+            MATLAB_VER = str(MATLAB_ENGINE.eval("version", nargout=1)).strip()
+            try:
+                rel = str(MATLAB_ENGINE.eval("version('-release')", nargout=1)).strip()
+                if rel:
+                    MATLAB_VER = rel if rel.upper().startswith("R") else "R" + rel
+            except Exception:
+                pass
+            return {"ok": True, "real": True, "method": "MATLAB Engine API (live persistent session)", "version": MATLAB_VER, "release": _release_of_path(exe), "exe": exe}
         except Exception as eng_err:
-            # Fallback to real `matlab -batch` CLI execution (works with any Python version!)
-            cmd = [exe, "-batch", "disp(version)"]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, cwd=JOBS_ROOT)
-            out = (proc.stdout or "") + (proc.stderr or "")
-            if proc.returncode != 0:
-                raise RuntimeError(f"MATLAB failed to start (code {proc.returncode}): {out[-1200:]}")
-            m = re.search(r"(\d+\.\d+\.\d+\.\d+|[A-Z]\d{4}[ab])", out)
-            MATLAB_VER = m.group(1) if m else out.strip().splitlines()[-1][:80]
-            return {
-                "ok": True, "real": True,
-                "method": "MATLAB CLI (-batch) real solver",
-                "version": MATLAB_VER, "exe": exe,
-                "note": "Running via matlab -batch. (Engine API unavailable for this Python version: " + str(eng_err)[:100] + ")",
-            }
+            # Fallback to real MATLAB CLI execution (works with any Python version!)
+            rel = _parse_release(exe)
+            use_batch = not (rel and (rel[0] < 2013 or (rel[0] == 2013 and rel[1] == 1)))
+            attempts = []
+            if use_batch:
+                attempts.append(([exe, "-batch", "disp(version)"], "MATLAB CLI (-batch) real solver"))
+            attempts.append(([exe, "-nodesktop", "-nosplash", "-r", "disp(version); exit;"], "MATLAB CLI (-nodesktop -r) real solver"))
+            last_out = ""
+            for cmd, method in attempts:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, cwd=JOBS_ROOT)
+                last_out = (proc.stdout or "") + (proc.stderr or "")
+                if proc.returncode == 0:
+                    m = re.search(r"R\d{4}[ab]", last_out) or re.search(r"(\d+\.\d+\.\d+\.\d+)", last_out)
+                    MATLAB_VER = m.group(0) if m else last_out.strip().splitlines()[-1][:80]
+                    return {
+                        "ok": True, "real": True,
+                        "method": method,
+                        "version": MATLAB_VER, "release": _release_of_path(exe), "exe": exe,
+                        "note": "Running via " + method + ". (Engine API unavailable for this Python version: " + str(eng_err)[:100] + ")",
+                    }
+            raise RuntimeError(f"MATLAB failed to start: {last_out[-1200:]}")
 
 
 def wrap_matlab_export(user_code, job_dir):
@@ -211,7 +261,10 @@ def wrap_matlab_export(user_code, job_dir):
         "  fprintf(2, 'NOVAA_MATLAB_ERROR: %s\\n', NOVAA_ME.message);\n"
         "end\n"
         "% NOVAA figure export\n"
-        "novaa_all_figs = findall(0, 'Type', 'figure');\n"
+        "novaa_figs_a = findall(0, 'Type', 'figure');\n"
+        "try, novaa_figs_b = findall(0, '-isa', 'matlab.ui.Figure'); catch, novaa_figs_b = []; end\n"
+        "novaa_all_figs = unique([novaa_figs_a(:); novaa_figs_b(:)]);\n"
+        "% unique() sorts ascending by handle = creation order: EVERY figure the script created is exported, in order\n"
         "for novaa_i = 1:numel(novaa_all_figs)\n"
         "  try\n"
         "    novaa_fh = novaa_all_figs(novaa_i);\n"
@@ -222,6 +275,49 @@ def wrap_matlab_export(user_code, job_dir):
         "end\n"
         "fprintf('NOVAA_DONE_OK\\n');\n"
     )
+
+
+def _run_matlab_cli(exe, script_path, job_dir, timeout_sec):
+    """Run a .m script in real MATLAB; returns (stdout, stderr, method).
+
+    R2013b and newer use `matlab -batch`. Older releases do not know -batch,
+    so they use `-nodesktop -r "run(...); exit"`. If a -batch attempt fails
+    instantly with an option error, the legacy form is retried automatically.
+    """
+    run_cmd = "run('" + script_path.replace("\\", "/") + "')"
+    rel = _parse_release(exe)
+    use_batch = not (rel and (rel[0] < 2013 or (rel[0] == 2013 and rel[1] == 1)))
+    batch_cmd = [exe, "-batch", run_cmd]
+    legacy_cmd = [exe, "-nodesktop", "-nosplash", "-r", run_cmd + "; exit;"]
+    if use_batch:
+        attempts = [(batch_cmd, "MATLAB CLI (-batch)"), (legacy_cmd, "MATLAB CLI (-nodesktop -r)")]
+    else:
+        attempts = [(legacy_cmd, "MATLAB CLI (-nodesktop -r)")]
+    out_text, err_text, method_used = "", "", attempts[0][1]
+    for idx, (cmd, method) in enumerate(attempts):
+        method_used = method
+        t_start = time.time()
+        proc = subprocess.Popen(cmd, cwd=job_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            o, e = proc.communicate(timeout=timeout_sec)
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            o, e = proc.communicate()
+            timed_out = True
+        out_text, err_text = o or "", e or ""
+        if timed_out:
+            err_text += "\nNOVAA_TIMEOUT: MATLAB exceeded %ds limit." % timeout_sec
+            break
+        if proc.returncode == 0:
+            break
+        joined = (out_text + " " + err_text).lower()
+        fast_fail = (time.time() - t_start) < 20
+        looks_unsupported = ("-batch" in joined) or ("unrecognized" in joined) or ("unknown option" in joined) or ("invalid option" in joined)
+        if idx == 0 and len(attempts) > 1 and (looks_unsupported or fast_fail):
+            continue
+        break
+    return out_text, err_text, method_used
 
 
 def run_matlab(code, timeout_sec=240):
@@ -259,18 +355,10 @@ def run_matlab(code, timeout_sec=240):
                 MATLAB_ENGINE = None
 
     if not used_engine:
-        # Real MATLAB batch execution
-        run_cmd = f"run('{script_path.replace(chr(92), '/')}')"
-        proc = subprocess.Popen([exe, "-batch", run_cmd], cwd=job_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        try:
-            stdout, stderr = proc.communicate(timeout=timeout_sec)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            stdout, stderr = proc.communicate()
-            stderr += f"\nNOVAA_TIMEOUT: MATLAB exceeded {timeout_sec}s limit."
-        out_text += stdout or ""
-        err_text += stderr or ""
-        method_used = "MATLAB CLI (-batch)"
+        # Real MATLAB execution (-batch on R2013b+, legacy -r fallback on older releases)
+        cli_out, cli_err, method_used = _run_matlab_cli(exe, script_path, job_dir, timeout_sec)
+        out_text += cli_out or ""
+        err_text += cli_err or ""
 
     images = []
     png_files = sorted(glob.glob(os.path.join(job_dir, "novaa_matlab_fig_*.png")))
