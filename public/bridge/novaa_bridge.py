@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Novaa Antenna | Option A: paired, direct MATLAB & CST desktop link.
+"""Ram Antenna | Option A: paired, direct MATLAB & CST desktop link.
 
 Run with Python 3.10+ on the computer with the licensed applications.
 Uses only the standard library for transport. MATLAB Engine for Python, CST's
 Python libraries and Windows pywin32 are detected when installed. Use the code
-printed in this terminal only in your trusted Novaa Antenna tab. Review local files
+printed in this terminal only in your trusted Ram Antenna tab. Review local files
 and MATLAB scripts before running them. Ctrl+C stops the bridge.
 """
 
@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime
 
 PORT = 8765
-BRIDGE_VERSION = "2.1.0"
+BRIDGE_VERSION = "2.2.0"
 PAIRING_CODE = secrets.token_urlsafe(12)
 PAIRED_ORIGIN = None
 PAIR_LOCK = threading.RLock()
@@ -610,7 +610,7 @@ def build_patch_vba(p):
         "End With",
         "With Material",
         " .Reset",
-        ' .Name "Substrate_NOVAA"',
+        ' .Name "Substrate_RAM"',
         ' .Folder ""',
         ' .Type "Normal"',
         ' .Epsilon "%s"' % er,
@@ -622,7 +622,7 @@ def build_patch_vba(p):
         "End With",
         "With Material",
         " .Reset",
-        ' .Name "Novaa Antenna_Cu"',
+        ' .Name "Ram Antenna_Cu"',
         ' .Type "Lossy metal"',
         ' .Kappa "5.8e7"',
         ' .Mue "1"',
@@ -633,7 +633,7 @@ def build_patch_vba(p):
         " .Reset",
         ' .Name "ground"',
         ' .Component "antenna"',
-        ' .Material "Novaa Antenna_Cu"',
+        ' .Material "Ram Antenna_Cu"',
         ' .Xrange "%s", "%s"' % (-gw / 2, gw / 2),
         ' .Yrange "%s", "%s"' % (-gl / 2, gl / 2),
         ' .Zrange "-0.035", "0"',
@@ -644,7 +644,7 @@ def build_patch_vba(p):
         " .Reset",
         ' .Name "substrate"',
         ' .Component "antenna"',
-        ' .Material "Substrate_NOVAA"',
+        ' .Material "Substrate_RAM"',
         ' .Xrange "%s", "%s"' % (-gw / 2, gw / 2),
         ' .Yrange "%s", "%s"' % (-gl / 2, gl / 2),
         ' .Zrange "0", "%s"' % h,
@@ -658,7 +658,7 @@ def build_patch_vba(p):
             " .Reset",
             ' .Name "patch_arm1"',
             ' .Component "antenna"',
-            ' .Material "Novaa Antenna_Cu"',
+            ' .Material "Ram Antenna_Cu"',
             ' .Xrange "%s", "%s"' % (-pw / 2, pw / 2),
             ' .Yrange "%s", "%s"' % (-sw / 2, sw / 2),
             ' .Zrange "%s", "%s"' % (h, h + 0.035),
@@ -668,7 +668,7 @@ def build_patch_vba(p):
             " .Reset",
             ' .Name "patch_arm2"',
             ' .Component "antenna"',
-            ' .Material "Novaa Antenna_Cu"',
+            ' .Material "Ram Antenna_Cu"',
             ' .Xrange "%s", "%s"' % (-sw / 2, sw / 2),
             ' .Yrange "%s", "%s"' % (-pl / 2, pl / 2),
             ' .Zrange "%s", "%s"' % (h, h + 0.035),
@@ -681,7 +681,7 @@ def build_patch_vba(p):
             " .Reset",
             ' .Name "patch"',
             ' .Component "antenna"',
-            ' .Material "Novaa Antenna_Cu"',
+            ' .Material "Ram Antenna_Cu"',
             ' .Xrange "%s", "%s"' % (-pw / 2, pw / 2),
             ' .Yrange "%s", "%s"' % (-pl / 2, pl / 2),
             ' .Zrange "%s", "%s"' % (h, h + 0.035),
@@ -934,7 +934,7 @@ def run_cst(body, upload=None):
         if not model:
             raise RuntimeError("CST returned no supported 3D modeler for this project.")
         if not existing:
-            model.add_to_history("Novaa Antenna patch model", "\n".join(build_patch_vba(body)))
+            model.add_to_history("Ram Antenna patch model", "\n".join(build_patch_vba(body)))
             project.save(path)
         log.append("CST Python interface: running the configured solver.")
         if model.run_solver() is False:
@@ -944,7 +944,7 @@ def run_cst(body, upload=None):
         project = CST_APP.OpenFile(path) if existing else CST_APP.NewMWS()
         CST_PRJ = project
         if not existing:
-            project.AddToHistory("Novaa Antenna patch model", "\n".join(build_patch_vba(body)))
+            project.AddToHistory("Ram Antenna patch model", "\n".join(build_patch_vba(body)))
             project.SaveAs(path, False)
         log.append("CST COM: starting the time-domain solver.")
         if com_object(project, "Solver").Start() is False:
@@ -1213,7 +1213,7 @@ def main():
     import argparse
 
     global PORT
-    parser = argparse.ArgumentParser(description="Novaa Antenna direct solver link")
+    parser = argparse.ArgumentParser(description="Ram Antenna direct solver link")
     parser.add_argument("--port", type=int, default=PORT)
     if "--selftest" in sys.argv:
         print(json.dumps({"bridgeVersion": BRIDGE_VERSION, "devices": discover()}, indent=2, ensure_ascii=False))
@@ -1222,10 +1222,10 @@ def main():
     PORT = parser.parse_args().port
     with http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
         PORT = server.server_port
-        print("\n Novaa Antenna | Option A - direct desktop link " + BRIDGE_VERSION)
+        print("\n Ram Antenna | Option A - direct desktop link " + BRIDGE_VERSION)
         print(" Address: http://127.0.0.1:%d" % PORT)
         print(" Pairing code: " + PAIRING_CODE, flush=True)
-        print(" In Novaa Antenna Studio choose Connect solvers. Only pair with your trusted site.")
+        print(" In Ram Antenna Studio choose Connect solvers. Only pair with your trusted site.")
         print(" The paired site can run scripts on this computer. Never share this code.")
         print(" Jobs folder: " + JOBS_ROOT)
         for key, value in discover().items():

@@ -11,7 +11,7 @@ export async function GET() {
   return new Response(new Uint8Array(kit), {
     headers: {
       "Content-Type": "application/zip",
-      "Content-Disposition": 'attachment; filename="Novaa_OptionA_Kit.zip"',
+      "Content-Disposition": 'attachment; filename="Ram_OptionA_Kit.zip"',
       "Cache-Control": "no-store",
     },
   });

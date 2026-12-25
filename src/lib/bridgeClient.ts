@@ -1,4 +1,4 @@
-// Client-side helpers to talk directly to the Novaa Antenna Local Bridge on the user's PC.
+// Client-side helpers to talk directly to the Ram Antenna Local Bridge on the user's PC.
 import type { TouchstoneResult } from "./touchstone";
 
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8765";
@@ -139,7 +139,7 @@ export async function bridgeRequest<T>(
       );
     const data = await response.json().catch(() => null);
     if (!data || typeof data !== "object")
-      throw new BridgeFailure("This address did not return an Novaa Antenna bridge response.", "offline");
+      throw new BridgeFailure("This address did not return an Ram Antenna bridge response.", "offline");
     if (!response.ok || data.ok === false || data.error) {
       const message = data.error || data.output || "The desktop application did not complete this operation.";
       throw new BridgeFailure(
@@ -173,7 +173,7 @@ function toVec(arr: number[]) {
 export function buildMatlabFromTouchstone(ts: TouchstoneResult, title: string): string {
   title = title.replace(/[^a-zA-Z0-9_ .-]/g, "_").slice(0, 100);
   const lines: string[] = [
-    `% Novaa Antenna — Real MATLAB plot of Touchstone data: ${title}`,
+    `% Ram Antenna — Real MATLAB plot of Touchstone data: ${title}`,
     `f_GHz = ${toVec(ts.freqsGhz)};`,
     `S11 = ${toVec(ts.s11Db)};`,
   ];
@@ -236,7 +236,7 @@ export function buildAntennaToolboxScript(
   tanDelta = 0.0007,
 ): string {
   const f0 = freqGhz * 1e9;
-  return `% Novaa Antenna | Rectangular patch element | MATLAB Antenna Toolbox
+  return `% Ram Antenna | Rectangular patch element | MATLAB Antenna Toolbox
 % One probe-driven element (not an array, slots or a dual-feed model).
 if isempty(which('patchMicrostrip'))
     error('Install and license MATLAB Antenna Toolbox to solve this patch.');

@@ -11,7 +11,7 @@ export function POST(request: Request) {
     (site && site !== "same-origin" && site !== "none") ||
     (requestType !== "reset" && requestType !== "upgrade")
   ) {
-    return Response.json({ error: "Start the cache reset from Novaa Antenna." }, { status: 403 });
+    return Response.json({ error: "Start the cache reset from Ram Antenna." }, { status: 403 });
   }
   // The first load of this release purges old copies on that browser only.
   // A manual reset also invalidates the App Router's data for the next request.

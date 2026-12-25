@@ -202,7 +202,7 @@ export function useDesktop() {
         );
         if (stamp !== generation.current) return;
         if (!h.ok || !h.realBridge || !h.matlab || !h.cst)
-          throw Error("Expected the Novaa Antenna desktop bridge. Check the address and try again.");
+          throw Error("Expected the Ram Antenna desktop bridge. Check the address and try again.");
         if (!(parseInt(h.bridgeVersion, 10) >= 2))
           throw Error(
             "An older bridge is running. Stop it and start the new Option A desktop kit, then paste its new code.",

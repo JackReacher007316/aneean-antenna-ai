@@ -26,23 +26,23 @@ export function plotScript(result: Results, language: "matlab" | "python") {
   const e = row(fieldCut(result.profile, 0).map((p) => p.db)),
     h = row(fieldCut(result.profile, 90).map((p) => p.db));
   if (language === "matlab")
-    return `% Novaa Antenna Studio | Exported analytical preview, not a full-wave solve
+    return `% Ram Antenna Studio | Exported analytical preview, not a full-wave solve
 f = ${f};
 s = ${s};
 v = ${v};
-figure('Name','Novaa Antenna - S11','Color','w');
+figure('Name','Ram Antenna - S11','Color','w');
 plot(f,s,'LineWidth',1.8); grid on; xlabel('Frequency (GHz)'); ylabel('S11 (dB)'); yline(-10,'--');
-figure('Name','Novaa Antenna - VSWR','Color','w');
+figure('Name','Ram Antenna - VSWR','Color','w');
 plot(f,v,'LineWidth',1.8); grid on; xlabel('Frequency (GHz)'); ylabel('VSWR'); yline(2,'--');
 t = deg2rad(0:360);
 e = ${e};
 h = ${h};
-figure('Name','Novaa Antenna - Radiation pattern','Color','w');
+figure('Name','Ram Antenna - Radiation pattern','Color','w');
 polarplot(t,e,t,h,'LineWidth',1.6); rlim([${result.gain - 25} ${result.gain}]);
 ax=gca; ax.ThetaZeroLocation='top'; ax.ThetaDir='clockwise';
 legend('Phi = 0','Phi = 90'); title('Estimated gain (dBi), ${result.resonantFreq} GHz');
 `;
-  return `# Novaa Antenna Studio | Plot the exported preview in Python or Anaconda
+  return `# Ram Antenna Studio | Plot the exported preview in Python or Anaconda
 # Requires NumPy and Matplotlib. This is not a full-wave solve.
 import numpy as np
 import matplotlib.pyplot as plt

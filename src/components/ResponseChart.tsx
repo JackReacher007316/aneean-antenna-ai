@@ -20,7 +20,7 @@ const names = { s11: "S11", s21: "S21", s22: "S22", s12: "S12", vswr: "VSWR", ga
 
 export function ResponseChart({
   data,
-  filename = "Novaa Antenna-response",
+  filename = "Ram Antenna-response",
   title = "Frequency Response",
   id,
 }: {

@@ -24,7 +24,7 @@ export function MatlabWindow({
           className="btn small-btn"
           onClick={() => {
             const svg = frame.current?.querySelector("svg[data-plot]") as SVGSVGElement | null;
-            if (svg) saveSvg(svg, downloadName || "Novaa Antenna-figure.png");
+            if (svg) saveSvg(svg, downloadName || "Ram Antenna-figure.png");
           }}
         >
           <Download />

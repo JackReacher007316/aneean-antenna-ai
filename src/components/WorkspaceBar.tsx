@@ -107,10 +107,11 @@ export function WorkspaceBar({
             type="button"
             className="wordmark"
             onClick={() => navigate("studio")}
-            aria-label="Novaa Antenna home"
+            aria-label="Ram Antenna home"
           >
-            <Image priority unoptimized alt="" src="/novaa.svg" width={35} height={32} />
-            Novaa Antenna
+            <Image priority unoptimized alt="" src="/ram.svg" width={36} height={36} />
+            <span className="wordmark-name">Ram Antenna</span>
+            <span className="wordmark-aps">AP-S</span>
           </button>
           <nav className="nav-links" aria-label="Main navigation">
             {links}
@@ -166,7 +167,7 @@ export function WorkspaceBar({
             >
               <div className="profile-label">
                 <b>{name || "My workspace"}</b>
-                <div>Novaa Antenna Studio</div>
+                <div>Ram Antenna Studio</div>
               </div>
               <hr />
               <button

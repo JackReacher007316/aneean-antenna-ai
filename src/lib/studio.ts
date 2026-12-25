@@ -102,7 +102,7 @@ export function downloadText(fileName: string, contents: string, type = "text/pl
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 export function fileSlug(name: string) {
-  return name.replace(/[^a-z0-9.-]+/gi, "_").slice(0, 100) || "Novaa Antenna";
+  return name.replace(/[^a-z0-9.-]+/gi, "_").slice(0, 100) || "Ram Antenna";
 }
 export function ghz(f: number) {
   return f.toFixed(3).replace(/0$/, "");
@@ -110,4 +110,4 @@ export function ghz(f: number) {
 export function db(n: number, digits = 2) {
   return n.toFixed(digits).replace("-", "−");
 }
-export const kitUrl = "downloads/Novaa_OptionA_Kit.zip";
+export const kitUrl = "downloads/Ram_OptionA_Kit.zip";

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Novaa Antenna bridge launcher (macOS / Linux)
+# Ram Antenna bridge launcher (macOS / Linux)
 # Run: bash start_bridge.sh   (or chmod +x start_bridge.sh && ./start_bridge.sh)
 cd "$(dirname "$0")" || exit 1
 
 if [ ! -f novaa_bridge.py ]; then
-  echo "Bridge file not found - downloading it from the Novaa Antenna website..."
+  echo "Bridge file not found - downloading it from the Ram Antenna website..."
   curl -fsSL "https://jackreacher007316.github.io/aneean-antenna-ai/bridge/novaa_bridge.py" -o novaa_bridge.py \
     || wget -q "https://jackreacher007316.github.io/aneean-antenna-ai/bridge/novaa_bridge.py" -O novaa_bridge.py
 fi
@@ -22,7 +22,7 @@ echo "Checking MATLAB / CST on this PC..."
 "$PY" novaa_bridge.py --selftest
 echo
 echo "============================================================"
-echo " Starting Novaa bridge on http://127.0.0.1:8765"
+echo " Starting Ram bridge on http://127.0.0.1:8765"
 echo " Keep this terminal OPEN while using the website."
 echo " Open the website Main Studio tab - MATLAB/CST on THIS PC"
 echo " will connect automatically within seconds. Ctrl+C stops it."

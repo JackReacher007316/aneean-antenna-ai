@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     installedOnServer: false,
     real: false,
     message:
-      "MATLAB execution requires a paired desktop bridge. Use Connect solvers in Novaa Antenna Studio, then open MATLAB.",
+      "MATLAB execution requires a paired desktop bridge. Use Connect solvers in Ram Antenna Studio, then open MATLAB.",
     kit: "/api/download-kit",
   });
 }

@@ -185,7 +185,7 @@ export function MatlabPanel({ desktop, open, design, result, sourceCode, setScri
               /^data:image\/png;base64,/.test(src) && (
                 <div className="solver-image" key={i}>
                   <Image unoptimized width={1200} height={780} alt={`MATLAB Figure ${i + 1}`} src={src} />
-                  <a className="link-btn" download={`Novaa Antenna-MATLAB-${i + 1}.png`} href={src}>
+                  <a className="link-btn" download={`Ram Antenna-MATLAB-${i + 1}.png`} href={src}>
                     <Download size={16} />
                     Save figure {i + 1}
                   </a>
@@ -429,7 +429,7 @@ function Sweep({ result: r, app }: { result: RunResult; app: string }) {
   if (r.s22 && r.s22.length === data.length && r.s22.every((p, i) => p.freq === fs[i]))
     curves.push({ name: "S2,2", plotted: true, color: "#ef7921", values: r.s22.map((p) => p.s11) });
   return (
-    <MatlabWindow title="S-Parameters" downloadName={`Novaa Antenna-${app}.png`}>
+    <MatlabWindow title="S-Parameters" downloadName={`Ram Antenna-${app}.png`}>
       <SParamFigure
         d={{
           freqs: fs,
@@ -507,7 +507,7 @@ function CSTReport({ result: r, plot }: { result: RunResult; plot: (text: string
       </section>
       {data.length > 1 && <Sweep result={r} app="CST" />}
       {peak && field.length > 1 && r.frequency && (
-        <MatlabWindow title="Far field" downloadName="Novaa Antenna-CST-field.png">
+        <MatlabWindow title="Far field" downloadName="Ram Antenna-CST-field.png">
           <FarfieldFigure
             d={{
               freqGhz: r.frequency,

@@ -24,7 +24,7 @@ interface Message {
   provider?: string;
 }
 const engines = {
-  core: "Novaa Antenna Core",
+  core: "Ram Antenna Core",
   astra: "GPT-6.3 Astra · Max",
   club: "GLM + Kimi",
   glm: "GLM-5.3-Flash",
@@ -145,7 +145,7 @@ export function AiDock({
         e.preventDefault();
         close();
       }}
-      aria-label="Novaa Antenna AI Assistant"
+      aria-label="Ram Antenna AI Assistant"
       className="ai-drawer"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left) close();
@@ -248,7 +248,7 @@ export function AiDock({
                     Setup instructions <ArrowUpRight size={14} />
                   </button>
                   <button type="button" className="link-btn" onClick={() => setEngine("core")}>
-                    Use Novaa Antenna Core
+                    Use Ram Antenna Core
                   </button>
                 </div>
               </>
@@ -263,8 +263,8 @@ export function AiDock({
         <div className="chat-box">
           <input
             ref={input}
-            aria-label="Ask Novaa Antenna"
-            placeholder="Ask Novaa Antenna…"
+            aria-label="Ask Ram Antenna"
+            placeholder="Ask Ram Antenna…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             maxLength={3500}

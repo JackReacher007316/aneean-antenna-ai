@@ -127,8 +127,8 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
     const key = String(body.key || (which === "glm" ? stored.glmKey || "" : stored.kimiKey || ""));
     const vkeys: ModelKeys = which === "glm" ? { glmKey: key } : { kimiKey: key };
     const r = which === "glm"
-      ? await callGLM(vkeys, "Reply with exactly: GLM online.", "You are GLM-5.3 Flash inside Novaa Antenna.", 25000)
-      : await callKimi(vkeys, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Novaa Antenna.", undefined, 40000);
+      ? await callGLM(vkeys, "Reply with exactly: GLM online.", "You are GLM-5.3 Flash inside Ram Antenna.", 25000)
+      : await callKimi(vkeys, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Ram Antenna.", undefined, 40000);
     return json({
       ok: r.ok,
       live: r.ok,
@@ -301,7 +301,7 @@ async function modelsVisionHandle(body: AnyObj): Promise<Response> {
   let kimiMs = 0;
   let kimiTokens: number | null = null;
   if (kimiKey) {
-    const kimiSys = `You are Kimi K3, senior antenna/RF engineer at Novaa Antenna Studio. Given visual extraction and geometry numbers, give a sharp expert engineering assessment (max 120 words) and 3 concise, specific improvement actions.`;
+    const kimiSys = `You are Kimi K3, senior antenna/RF engineer at Ram Antenna Studio. Given visual extraction and geometry numbers, give a sharp expert engineering assessment (max 120 words) and 3 concise, specific improvement actions.`;
     const kPrompt = `Visual finding: ${antennaTypeDetected} — ${appearanceSummary}\nPorts/feed: ${portsAndFeed}. Substrate: ${substrateGuess}.\nThese are separate preview assumptions, not measurements: f0 = ${detectedFreq} GHz, patch = ${patchL} × ${patchW} mm.\nGive: (1) A 2–3 sentence engineering review of this antenna's expected directivity, polarization purity and bandwidth, and (2) exactly 3 bullet-pointed improvement suggestions (each under 16 words, starting with "- ").`;
     try {
       const k = await callKimi({ kimiKey }, kPrompt, kimiSys);
@@ -350,7 +350,7 @@ function aiCoreHandle(method: string, body: AnyObj): Response {
   if (method === "GET") {
     return json({
       ok: true,
-      engine: "Novaa Antenna Core AI (built-in, keyless, always-on)",
+      engine: "Ram Antenna Core AI (built-in, keyless, always-on)",
       memory: aiSession.memory,
       autoSort: aiSession.memory.autoSort !== false,
       items: [],
@@ -394,7 +394,7 @@ function aiCoreHandle(method: string, body: AnyObj): Response {
 function cacheClearHandle(headers: Headers): Response {
   const requestType = headers.get("x-novaa-cache");
   if (requestType !== "reset" && requestType !== "upgrade") {
-    return json({ error: "Start the cache reset from Novaa Antenna." }, 403);
+    return json({ error: "Start the cache reset from Ram Antenna." }, 403);
   }
   return new Response(JSON.stringify({ ok: true, revalidated: requestType === "reset" }), {
     headers: {
@@ -407,13 +407,13 @@ function cacheClearHandle(headers: Headers): Response {
 
 async function downloadKitHandle(pathname: string): Promise<Response> {
   const prefix = pathname.slice(0, pathname.indexOf("/api/"));
-  const res = await fetch(`${prefix}/downloads/Novaa_OptionA_Kit.zip`);
+  const res = await fetch(`${prefix}/downloads/Ram_OptionA_Kit.zip`);
   if (!res.ok) return json({ error: "Desktop kit is not available on this deployment." }, 404);
   const blob = await res.blob();
   return new Response(blob, {
     headers: {
       "Content-Type": "application/zip",
-      "Content-Disposition": 'attachment; filename="Novaa_OptionA_Kit.zip"',
+      "Content-Disposition": 'attachment; filename="Ram_OptionA_Kit.zip"',
     },
   });
 }
@@ -424,10 +424,10 @@ function astraHandle(method: string, body: AnyObj): Response {
     return json({
       ok: false,
       accessible: false,
-      error: "Astra cloud access needs a server deployment with an API key. The built-in Novaa Antenna Core AI works right here without any key.",
+      error: "Astra cloud access needs a server deployment with an API key. The built-in Ram Antenna Core AI works right here without any key.",
     });
   }
-  return json({ ok: false, error: "Astra cloud is unavailable on the static site. Use the built-in Novaa Antenna Core AI." });
+  return json({ ok: false, error: "Astra cloud is unavailable on the static site. Use the built-in Ram Antenna Core AI." });
 }
 
 // ---------- router ----------

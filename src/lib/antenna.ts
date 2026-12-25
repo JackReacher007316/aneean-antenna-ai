@@ -114,7 +114,7 @@ export function aiReply(userMsg: string, context?: { freq?: number; type?: strin
   if (m.includes("cst") || m.includes("hfss"))
     return `CST Studio Suite also runs on your PC via the same bridge: Connect solvers, then CST Studio — build the patch model, open your own .cst project, or run the starter macro from the kit. For your ${t} at ${f} GHz preview (gain ${g} dBi, S11 ${s11} dB), confirm the monitors and excitation in CST before trusting exported traces.`;
   if (m.includes("anaconda") || m.includes("python") || m.includes("meep"))
-    return `Python work stays on your machine: export a Python script from Studio (Export) that reproduces the preview plots, or run the bridge inside your own environment there. The built-in Novaa Antenna AI core needs no Python environment and no API key.`;
+    return `Python work stays on your machine: export a Python script from Studio (Export) that reproduces the preview plots, or run the bridge inside your own environment there. The built-in Ram Antenna AI core needs no Python environment and no API key.`;
   if (m.includes("s11") || m.includes("vswr") || m.includes("match") || m.includes("impedance"))
     return `Impedance Matching: Your S11 is ${s11} dB (VSWR ~${vswr}). To improve: 1) quarter-wave stub at 0.25λg, 2) inset feed (y0 = W/4), 3) tune patch length ±2%. Target S11 < -15 dB for VSWR < 1.5. Open Designer to try values and watch the sweep update.`;
   if (m.includes("gain") || m.includes("efficiency") || m.includes("radiation"))
@@ -126,7 +126,7 @@ export function aiReply(userMsg: string, context?: { freq?: number; type?: strin
   if (m.includes("photo") || m.includes("image") || m.includes("picture") || m.includes("screenshot"))
     return `Photo Analysis: Open the File Analyzer and upload the antenna photo or screenshot. With a GLM key connected in AI Models, vision review describes what is visible; measured S11/gain numbers always come from your sweep files or real solver runs — never from pixels.`;
   if (m.includes("hello") || m.includes("hi") || m.includes("hey"))
-    return `Hello! I'm the built-in Novaa Antenna AI core — no API key needed. I can design antennas in Designer, explain S11/VSWR/gain/patterns, analyze Touchstone sweeps in the File Analyzer, and guide your own MATLAB/CST through the desktop bridge. What band are you targeting?`;
+    return `Hello! I'm the built-in Ram Antenna AI core — no API key needed. I can design antennas in Designer, explain S11/VSWR/gain/patterns, analyze Touchstone sweeps in the File Analyzer, and guide your own MATLAB/CST through the desktop bridge. What band are you targeting?`;
   if (m.includes("5g") || m.includes("wifi") || m.includes("28") || m.includes("mmwave"))
     return `Band Guidance: ${m.includes("5g") ? "For 3.5 GHz 5G Sub-6: Patch on Rogers, BW ~120 MHz, gain 7-8 dBi ideal. Use 2×2 array for 12 dBi." : m.includes("28") || m.includes("mmwave") ? "For 28 GHz mmWave: Patch ~3.2×2.8 mm on RO4003C, need ±0.05mm tolerance, gain 6-7 dBi per element, array for higher." : "For 2.4 GHz WiFi: FR4 patch 36×29 mm, BW ~80 MHz, gain ~6.5 dBi, VSWR <1.8 achievable with inset feed."}`;
   if (m.includes("optimize") || m.includes("improve") || m.includes("best"))

@@ -1,10 +1,10 @@
 @echo off
-title Novaa Antenna Bridge - keep this window open
+title Ram Antenna Bridge - keep this window open
 cd /d "%~dp0"
 
 rem --- download the bridge script itself if it is missing ---
 if not exist "novaa_bridge.py" (
-  echo Bridge file not found - downloading it from the Novaa Antenna website...
+  echo Bridge file not found - downloading it from the Ram Antenna website...
   powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://jackreacher007316.github.io/aneean-antenna-ai/bridge/novaa_bridge.py' -OutFile 'novaa_bridge.py'"
 )
 
@@ -26,7 +26,7 @@ echo Checking MATLAB / CST on this PC...
 %PY% novaa_bridge.py --selftest
 echo.
 echo ============================================================
-echo  Starting Novaa bridge on http://127.0.0.1:8765
+echo  Starting Ram bridge on http://127.0.0.1:8765
 echo  Keep this window OPEN while using the website.
 echo  Now open the website and its Main Studio tab - MATLAB/CST
 echo  on THIS PC will connect automatically within seconds.
