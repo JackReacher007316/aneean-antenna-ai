@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime
 
 PORT = 8765
-BRIDGE_VERSION = "2.2.0"
+BRIDGE_VERSION = "2.3.0"
 PAIRING_CODE = secrets.token_urlsafe(12)
 PAIRED_ORIGIN = None
 PAIR_LOCK = threading.RLock()
@@ -175,6 +175,11 @@ def _matlab_cli_cmds(exe, matlab_cmd):
 
 
 def find_matlab_exe():
+    # Explicit override: set MATLAB_EXE to a full path to force one installation
+    # (e.g. MATLAB_EXE=C:\\Program Files\\MATLAB\\R2024b\\bin\\matlab.exe).
+    override = os.environ.get("MATLAB_EXE", "").strip()
+    if override and os.path.isfile(override):
+        return override
     candidates = []
     root = os.environ.get("MATLAB_ROOT")
     if root:
@@ -333,7 +338,7 @@ def connect_matlab():
     exe = find_matlab_exe()
     if not exe:
         raise RuntimeError(
-            "MATLAB was not found. Install the licensed application and set MATLAB_ROOT or add its bin directory to PATH. For a running session, install MATLAB Engine for Python and call matlab.engine.shareEngine."
+            "MATLAB was not found. Install the licensed application and set MATLAB_ROOT (or MATLAB_EXE to the exact matlab executable) or add its bin directory to PATH. For a running session, install MATLAB Engine for Python and call matlab.engine.shareEngine."
         )
     # A batch probe only proves that a job can start, not a persistent connection.
     probe_text = "fprintf('NOVAA_VERSION:%s %s\\n',version,version('-release'))"
