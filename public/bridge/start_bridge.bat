@@ -5,7 +5,7 @@ cd /d "%~dp0"
 rem --- download the bridge script itself if it is missing ---
 if not exist "novaa_bridge.py" (
   echo Bridge file not found - downloading it from the Ram Antenna website...
-  powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://jackreacher007316.github.io/aneean-antenna-ai/bridge/novaa_bridge.py' -OutFile 'novaa_bridge.py'"
+  powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://jackreacher007316.github.io/ram-antenna/bridge/novaa_bridge.py' -OutFile 'novaa_bridge.py'"
 )
 
 rem --- find Python: python first, then the py launcher ---
