@@ -1,51 +1,24 @@
-import { NextRequest, NextResponse } from "next/server";
-import { generatePythonCode, simulateDesign } from "@/lib/antenna";
+import { plotScript } from "@/lib/exports";
+import { checkDesign, DEFAULT_DESIGN, type Design } from "@/lib/studio";
+import { simulateDesign } from "@/lib/antenna";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const { action, freqGhz, antennaType, design, env } = body;
-  if (action === "status") {
-    return NextResponse.json({
-      conda: "conda 24.7.1",
-      python: "Python 3.11.9",
-      envs: [
-        { name: "base", python: "3.11.9", packages: 42, active: false },
-        { name: "antenna-env", python: "3.11.9", packages: 68, active: true },
-        { name: "rf-sim", python: "3.10.14", packages: 54, active: false },
-        { name: "meep-env", python: "3.11.9", packages: 81, active: false },
-      ],
-      packages: [
-        { name: "numpy", version: "1.26.4" },
-        { name: "scipy", version: "1.13.1" },
-        { name: "matplotlib", version: "3.8.4" },
-        { name: "scikit-rf", version: "1.5.0" },
-        { name: "meep", version: "1.28.0" },
-        { name: "torch", version: "2.3.1+cu121" },
-        { name: "pandas", version: "2.2.2" },
-      ],
-      gpu: "NVIDIA RTX 4060 — CUDA 12.1 Available",
-      selectedEnv: env || "antenna-env",
-    });
+export async function POST(req: Request) {
+  const body = await req.json().catch(() => null);
+  if (body?.action === "code") {
+    const input: Design = {
+      ...DEFAULT_DESIGN,
+      antennaType: body.antennaType || DEFAULT_DESIGN.antennaType,
+      frequencyGhz: Number(body.freqGhz) || DEFAULT_DESIGN.frequencyGhz,
+    };
+    const issue = checkDesign(input);
+    if (issue) return Response.json({ error: issue }, { status: 400 });
+    return Response.json({ code: plotScript(simulateDesign(input), "python"), filename: "novaa_plots.py" });
   }
-  if (action === "code") {
-    const sim = design || (freqGhz ? simulateDesign({ antennaType: antennaType || "Patch", frequencyGhz: freqGhz, substrate: "FR4", feedType: "50Ω Microstrip", polarization: "Linear", targetGain: 7, thicknessMm: 1.6, dielectric: 4.4 }) : null);
-    const code = generatePythonCode(sim, freqGhz || 2.4, antennaType || "Patch");
-    return NextResponse.json({ code, filename: "antenna_sim.py" });
-  }
-  if (action === "run") {
-    return NextResponse.json({
-      status: "completed",
-      output: [
-        "W=36.42mm L=29.10mm e_eff=3.876",
-        "S11 min: -24.31 dB @ 2.400 GHz",
-        "Saved s11_result.png (150 dpi)",
-        "Saved pattern.png",
-        "Optimization converged in 42 iterations",
-      ],
-      runtimeSec: 2.31,
-    });
-  }
-  return NextResponse.json({ error: "unknown action" }, { status: 400 });
+  return Response.json({
+    status: "local-only",
+    message: "Export the script from Novaa Antenna → Integrations → Python & Anaconda and run it on your computer.",
+    requires: ["Python 3", "numpy", "matplotlib"],
+  });
 }

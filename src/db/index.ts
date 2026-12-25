@@ -1,39 +1,34 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
-/**
- * Lazy, optional database connection.
- *
- * DATABASE_URL is OPTIONAL: the studio runs fully (designer, analyzer,
- * MATLAB/Anaconda exports, AI club) in built-in simulation mode without a
- * database. When DATABASE_URL is set, projects/analyses are additionally
- * persisted. Never throw at import time — a missing env var must not break
- * `next build` page-data collection or take the whole site down.
- */
-const globalForDb = globalThis as typeof globalThis & {
-  __novaaPostgresPool?: Pool;
-  __novaaDb?: NodePgDatabase;
-};
-
-export function isDbConfigured(): boolean {
-  return Boolean(process.env.DATABASE_URL?.trim());
-}
+let cachedDb: NodePgDatabase | null = null;
+let cachedPool: Pool | null = null;
 
 export function getDb(): NodePgDatabase | null {
-  const databaseUrl = process.env.DATABASE_URL?.trim();
-  if (!databaseUrl) return null;
-  if (!globalForDb.__novaaDb) {
-    const pool =
-      globalForDb.__novaaPostgresPool ??
-      new Pool({
-        connectionString: databaseUrl,
-        max: 10,
-        connectionTimeoutMillis: 5000,
-      });
-    if (process.env.NODE_ENV !== "production") {
-      globalForDb.__novaaPostgresPool = pool;
-    }
-    globalForDb.__novaaDb = drizzle(pool);
+  const url = process.env.DATABASE_URL;
+  if (!url) return null;
+  if (!cachedDb) {
+    cachedPool = new Pool({ connectionString: url });
+    cachedDb = drizzle(cachedPool);
   }
-  return globalForDb.__novaaDb;
+  return cachedDb;
 }
+
+export function getPool(): Pool | null {
+  getDb();
+  return cachedPool;
+}
+
+// Lazy proxy: importing this module never throws when DATABASE_URL is unset
+// (static export / preview builds). The first real query initializes the pool;
+// without DATABASE_URL it throws a clear error that routes already convert
+// into graceful JSON responses (and the Pages browser shim serves data instead).
+export const db: NodePgDatabase = new Proxy({} as NodePgDatabase, {
+  get(_target, prop) {
+    if (typeof prop === "symbol") return undefined;
+    const real = getDb();
+    if (!real) throw new Error("DATABASE_URL is not configured");
+    const value = Reflect.get(real as object, prop, real);
+    return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(real) : value;
+  },
+});

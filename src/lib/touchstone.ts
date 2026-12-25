@@ -1,5 +1,14 @@
-// Real Touchstone v1/v2 (.s1p, .s2p) parser — computes genuine S11 / VSWR curves from solver or VNA data.
-
+export interface Sample {
+  freq: number;
+  s11: number;
+  vswr: number;
+  s21?: number;
+  s12?: number;
+  s22?: number;
+  real?: number;
+  imag?: number;
+  phase?: number;
+}
 export interface TouchstoneResult {
   ports: number;
   unitLabel: string;
@@ -7,108 +16,150 @@ export interface TouchstoneResult {
   freqsGhz: number[];
   s11Db: number[];
   s21Db: number[] | null;
-  points: { freq: number; s11: number; vswr: number }[];
+  points: Sample[];
   s21Points: { freq: number; s21: number }[] | null;
   minS11: number;
   minFreqGhz: number;
   minVsWR: number;
   bw10DbGhz: number;
+  partialBand: boolean;
+}
+const units: Record<string, number> = { HZ: 1e-9, KHZ: 1e-6, MHZ: 1e-3, GHZ: 1 };
+const round = (x: number, digits = 6) => Number(x.toFixed(digits));
+const magnitudeDb = (m: number) => 20 * Math.log10(Math.max(1e-15, m));
+function sample(freq: number, s11: number, phase?: number, ref = 50): Sample {
+  const mag = 10 ** (s11 / 20);
+  const point: Sample = { freq, s11: round(s11, 4), vswr: mag < 1 ? round((1 + mag) / (1 - mag), 4) : 0 };
+  if (phase !== undefined) {
+    point.phase = phase;
+    const a = (phase * Math.PI) / 180,
+      r = mag * Math.cos(a),
+      i = mag * Math.sin(a),
+      d = (1 - r) ** 2 + i * i;
+    if (d > 1e-15) {
+      point.real = round((ref * (1 - mag * mag)) / d, 3);
+      point.imag = round((2 * ref * i) / d, 3);
+    }
+  }
+  return point;
+}
+function summarize(
+  points: Sample[],
+  ports: number,
+  unitLabel: string,
+  refZ: number,
+): TouchstoneResult | null {
+  if (
+    points.length < 2 ||
+    points.some((p) => !Number.isFinite(p.freq) || p.freq < 0 || !Number.isFinite(p.s11))
+  )
+    return null;
+  points.sort((a, b) => a.freq - b.freq);
+  if (points[0].freq === points.at(-1)!.freq) return null;
+  let index = 0;
+  points.forEach((p, i) => {
+    if (p.s11 < points[index].s11) index = i;
+  });
+  const min = points[index];
+  let left = index,
+    right = index;
+  while (left > 0 && points[left - 1].s11 <= -10) left--;
+  while (right < points.length - 1 && points[right + 1].s11 <= -10) right++;
+  const edge = (a: Sample, b?: Sample) =>
+    b && a.s11 !== b.s11 ? a.freq + ((b.freq - a.freq) * (-10 - a.s11)) / (b.s11 - a.s11) : a.freq;
+  const bw =
+    min.s11 <= -10 ? edge(points[right], points[right + 1]) - edge(points[left], points[left - 1]) : 0;
+  const transmission = points.every((p) => p.s21 !== undefined);
+  return {
+    ports,
+    refZ,
+    unitLabel,
+    freqsGhz: points.map((p) => p.freq),
+    s11Db: points.map((p) => p.s11),
+    points,
+    s21Db: transmission ? points.map((p) => p.s21!) : null,
+    s21Points: transmission ? points.map((p) => ({ freq: p.freq, s21: p.s21! })) : null,
+    minS11: min.s11,
+    minFreqGhz: min.freq,
+    minVsWR: min.vswr,
+    bw10DbGhz: round(bw, 8),
+    partialBand: bw > 0 && (left === 0 || right === points.length - 1),
+  };
 }
 
-function pairToDb(a: number, b: number, format: string) {
-  if (format === "DB") return a;
-  if (format === "MA") return 20 * Math.log10(Math.max(a, 1e-15));
-  const mag = Math.sqrt(a * a + b * b);
-  return 20 * Math.log10(Math.max(mag, 1e-15));
-}
-
+/** Full-matrix Touchstone network data (S in dB/angle, magnitude/angle or complex form). */
 export function parseTouchstone(text: string, fileName = "data.s1p"): TouchstoneResult | null {
-  const lines = text.split(/\r?\n/);
-  let mult = 1e-9; // Hz -> GHz factor
-  let multLabel = "Hz";
-  let format = "MA";
-  let refZ = 50;
   const nums: number[] = [];
-  let inNetwork = true;
-
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line || line.startsWith("!")) continue;
+  let format = "MA",
+    unitLabel = "GHZ",
+    ref = 50,
+    ports = Number(fileName.match(/\.s([123])p$/i)?.[1] || 1),
+    network = true,
+    swap = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.split("!")[0].trim().toUpperCase();
+    if (!line) continue;
     if (line.startsWith("[")) {
-      const tag = line.toUpperCase();
-      if (tag.includes("NETWORK DATA")) inNetwork = true;
-      else if (tag.includes("NOISE DATA") || tag.includes("REFERENCE") || tag.includes("END")) inNetwork = false;
+      if (line.startsWith("[NUMBER OF PORTS]")) ports = Number(line.split("]")[1]);
+      if (line.startsWith("[MATRIX FORMAT]") && !line.includes("FULL")) return null;
+      if (line.startsWith("[TWO-PORT DATA ORDER]")) swap = line.includes("12_21");
+      if (line.startsWith("[NOISE DATA]") || line === "[END]") break;
+      network = line === "[NETWORK DATA]";
       continue;
     }
     if (line.startsWith("#")) {
-      inNetwork = true;
-      const parts = line.toLowerCase().split(/\s+/);
-      for (let i = 0; i < parts.length; i++) {
-        const p = parts[i];
-        if (p === "hz") { mult = 1e-9; multLabel = "Hz"; }
-        else if (p === "khz") { mult = 1e-6; multLabel = "kHz"; }
-        else if (p === "mhz") { mult = 1e-3; multLabel = "MHz"; }
-        else if (p === "ghz") { mult = 1; multLabel = "GHz"; }
-        else if (p === "ri" || p === "ma" || p === "db") format = p.toUpperCase();
-        else if (p === "r" && parts[i + 1] && !isNaN(Number(parts[i + 1]))) refZ = Number(parts[i + 1]);
+      const tokens = line.substring(1).trim().split(/\s+/);
+      if (tokens.some((t) => ["Y", "Z", "G", "H"].includes(t))) return null;
+      for (const [i, t] of tokens.entries()) {
+        if (t in units) unitLabel = t;
+        if (["MA", "DB", "RI"].includes(t)) format = t;
+        if (t === "R") ref = Number(tokens[i + 1]);
       }
       continue;
     }
-    if (!inNetwork) continue;
-    for (const tok of line.split(/\s+/)) {
-      const v = Number(tok);
-      if (!isNaN(v) && tok !== "") nums.push(v);
+    if (!network) continue;
+    for (const token of line.split(/\s+/)) {
+      const n = Number(token.replace("D", "E"));
+      if (!Number.isFinite(n)) return null;
+      nums.push(n);
     }
   }
-
-  if (nums.length < 2) return null;
-  const lower = fileName.toLowerCase();
-  const ports = lower.endsWith(".s2p") ? 2 : lower.endsWith(".s3p") ? 3 : 1;
-  const pairsPerFreq = ports * ports;
-  const stride = 1 + pairsPerFreq * 2;
-
-  const freqsGhz: number[] = [];
-  const s11Db: number[] = [];
-  const s21DbArr: number[] = [];
-  const points: { freq: number; s11: number; vswr: number }[] = [];
-  const s21Points: { freq: number; s21: number }[] = [];
-
+  if (![1, 2, 3].includes(ports) || !Number.isFinite(ref) || ref <= 0) return null;
+  const stride = 1 + 2 * ports ** 2,
+    points: Sample[] = [];
+  if (nums.length % stride) return null;
+  const dbAt = (i: number) =>
+    format === "DB"
+      ? nums[i]
+      : magnitudeDb(format === "RI" ? Math.hypot(nums[i], nums[i + 1]) : Math.abs(nums[i]));
   for (let i = 0; i + stride <= nums.length; i += stride) {
-    const fGhz = nums[i] * mult;
-    const a11 = nums[i + 1], b11 = nums[i + 2];
-    const s11 = Math.max(-60, Math.min(10, pairToDb(a11, b11, format)));
-    const mag = Math.min(0.999999, format === "RI" ? Math.hypot(a11, b11) : format === "MA" ? Math.abs(a11) : Math.pow(10, s11 / 20));
-    const vswr = Math.min(50, (1 + mag) / (1 - mag));
-    freqsGhz.push(Number(fGhz.toFixed(5)));
-    s11Db.push(Number(s11.toFixed(2)));
-    points.push({ freq: Number(fGhz.toFixed(5)), s11: Number(s11.toFixed(2)), vswr: Number(vswr.toFixed(3)) });
-    if (ports >= 2) {
-      // Touchstone data order is S11 S21 S12 S22
-      const s21 = Math.max(-60, Math.min(10, pairToDb(nums[i + 3], nums[i + 4], format)));
-      s21DbArr.push(Number(s21.toFixed(2)));
-      s21Points.push({ freq: Number(fGhz.toFixed(5)), s21: Number(s21.toFixed(2)) });
+    const phase = format === "RI" ? (Math.atan2(nums[i + 2], nums[i + 1]) * 180) / Math.PI : nums[i + 2];
+    const p = sample(round(nums[i] * units[unitLabel], 10), dbAt(i + 1), phase, ref);
+    if (ports > 1) {
+      const byRow = ports > 2 || swap;
+      p.s21 = round(dbAt(i + (byRow ? 1 + ports * 2 : 3)), 4);
+      p.s12 = round(dbAt(i + (byRow ? 3 : 1 + ports * 2)), 4);
+      p.s22 = round(dbAt(i + 3 + ports * 2), 4);
     }
+    points.push(p);
   }
+  return summarize(points, ports, unitLabel, ref);
+}
 
-  if (freqsGhz.length < 2) return null;
-
-  let minS11 = s11Db[0], minIdx = 0;
-  s11Db.forEach((v, idx) => { if (v < minS11) { minS11 = v; minIdx = idx; } });
-  let left = minIdx, right = minIdx;
-  while (left > 0 && s11Db[left] <= -10) left--;
-  while (right < s11Db.length - 1 && s11Db[right] <= -10) right++;
-  const bw10 = s11Db[minIdx] < -10 ? Math.max(0, freqsGhz[right] - freqsGhz[left]) : 0;
-  const g = Math.pow(10, minS11 / 20);
-  const minVsWR = (1 + g) / (1 - g || 0.01);
-
-  return {
-    ports, unitLabel: multLabel, refZ,
-    freqsGhz, s11Db, s21Db: ports >= 2 ? s21DbArr : null,
-    points,
-    s21Points: ports >= 2 ? s21Points : null,
-    minS11: Number(minS11.toFixed(2)),
-    minFreqGhz: Number(freqsGhz[minIdx].toFixed(4)),
-    minVsWR: Number(Math.min(100, minVsWR).toFixed(3)),
-    bw10DbGhz: Number(bw10.toFixed(4)),
-  };
+export function parseCsvSweep(text: string): TouchstoneResult | null {
+  const points: Sample[] = [];
+  let label = "GHZ";
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const header = line.match(/\b(?:[mgk]?hz)\b|_(ghz|mhz|khz|hz)/i);
+    if (header) label = (header[1] || header[0]).toUpperCase();
+    if (!line || /^[#!%]/.test(line)) continue;
+    const values = line.replaceAll('"', "").split(/[,;\s]+/);
+    const f = Number(values[0]),
+      s = Number(values[1]);
+    if (!Number.isFinite(f) || !Number.isFinite(s)) continue;
+    points.push(sample(round(f * units[label], 10), s));
+  }
+  if (points.some((p) => p.s11 > 0)) return null;
+  return summarize(points, 1, label, 50);
 }

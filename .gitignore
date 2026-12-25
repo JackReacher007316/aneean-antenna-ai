@@ -16,3 +16,6 @@ next-env.d.ts
 
 __pycache__/
 *.pyc
+
+# Shipped desktop-kit download served from the static site
+!public/downloads/Novaa_OptionA_Kit.zip

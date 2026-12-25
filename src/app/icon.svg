@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="novaa-n" x1="10" y1="12" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff9843"/>
+      <stop offset="1" stop-color="#ff521c"/>
+    </linearGradient>
+  </defs>
+  <path d="M10 54V12h9l26 28V12h9v42h-9L19 26v28h-9Z" fill="url(#novaa-n)"/>
+  <circle cx="51" cy="9" r="4" fill="#ff722b"/>
+</svg>

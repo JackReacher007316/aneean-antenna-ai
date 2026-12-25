@@ -1,35 +1,23 @@
 #!/usr/bin/env python3
+"""Novaa Antenna | Option A: paired, direct MATLAB & CST desktop link.
+
+Run with Python 3.10+ on the computer with the licensed applications.
+Uses only the standard library for transport. MATLAB Engine for Python, CST's
+Python libraries and Windows pywin32 are detected when installed. Use the code
+printed in this terminal only in your trusted Novaa Antenna tab. Review local files
+and MATLAB scripts before running them. Ctrl+C stops the bridge.
 """
-NOVAA Local MATLAB + CST Studio Bridge Agent (v1.3)
-====================================================
-Runs on the PC where MATLAB and CST Studio Suite are installed.
-Exposes a local JSON HTTP server at http://127.0.0.1:8765 so the NOVAA
-website can connect DIRECTLY to your real MATLAB and CST applications
-and bring back real solver results and real MATLAB figure images.
 
-Usage:
-    python novaa_bridge.py                 (default port 8765)
-    python novaa_bridge.py --port 8765
-    python novaa_bridge.py --selftest      (only DETECTS MATLAB/CST on this PC and prints a report, then exits)
-
-Optional extras for best experience:
-    MATLAB Engine API for Python: run <MATLAB>/extern/engines/python/setup.py install
-                                  (optional; falls back to `matlab -batch` automatically)
-    CST via COM (Windows):        pip install pywin32  (or MATLAB's actxserver fallback works too!)
-
-    MATLAB support: the LATEST releases (R2025b / R2025a / R2024b ...) and every
-    older release. If several MATLAB versions are installed on this PC, the
-    NEWEST one is chosen automatically. R2013b+ runs via `matlab -batch`;
-    even older installs use an automatic legacy (-nodesktop -r) fallback.
-"""
 import base64
 import glob
 import http.server
 import io
 import json
+import math
 import os
 import platform
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -37,27 +25,124 @@ import sys
 import tempfile
 import threading
 import time
-import traceback
+import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime
 
 PORT = 8765
-BRIDGE_VERSION = "1.3.0"
+BRIDGE_VERSION = "2.1.0"
+PAIRING_CODE = secrets.token_urlsafe(12)
+PAIRED_ORIGIN = None
+PAIR_LOCK = threading.RLock()
+RECENT_JOBS = set()
+KIT_ROOT = os.path.dirname(os.path.abspath(__file__))
+KIT_WORK_DIR = KIT_ROOT
 JOBS_ROOT = os.path.join(os.path.expanduser("~"), "novaa_jobs")
 os.makedirs(JOBS_ROOT, exist_ok=True)
-
-MATLAB_EXE = None
-MATLAB_VER = None
+MAX_PROJECT_SIZE = 256 * 1024 * 1024
+MAX_JSON_SIZE = 4 * 1024 * 1024
 MATLAB_ENGINE = None
-CST_APP = None          # COM CSTStudio.Application object
-CST_DE = None           # cst.interface DesignEnvironment object
-CST_PRJ = None          # last CST project handle
-LOCK = threading.RLock()
+MATLAB_COM = None
+MATLAB_BATCH = None
+CST_APP = None
+CST_DE = None
+CST_PRJ = None
 
 
-# ---------------------------------------------------------------------------
-# Discovery of MATLAB and CST Studio Suite on this PC
-# ---------------------------------------------------------------------------
+def new_job(app):
+    prefix = app + "_" + datetime.now().strftime("%Y%m%d_%H%M%S_")
+    return tempfile.mkdtemp(prefix=prefix, dir=JOBS_ROOT)
+
+
+def init_automation():
+    # COM proxies are apartment-bound. A single long-lived thread per solver
+    # owns the initial connection, status probes AND subsequent solver calls.
+    if os.name == "nt":
+        try:
+            import pythoncom
+
+            pythoncom.CoInitialize()
+        except ImportError:
+            pass
+
+
+class Busy(Exception):
+    pass
+
+
+class Application:
+    def __init__(self, key):
+        self.key = key
+        self.worker = ThreadPoolExecutor(max_workers=1, initializer=init_automation, thread_name_prefix=key)
+        self.guard = threading.Lock()
+        self.info = None
+        self.error = None
+        self.probing = None
+        self.timeouts = 0
+
+    def connect(self):
+        if not self.guard.acquire(False):
+            raise Busy("The application is busy. Wait for the current operation to finish.")
+        try:
+            if self.probing and not self.probing.done():
+                raise Busy(
+                    "This application is still busy. Check for open desktop dialogs or restart the bridge."
+                )
+            self.probing = None
+            self.timeouts = 0
+            connector = connect_matlab if self.key == "matlab" else connect_cst
+            self.info = self.worker.submit(connector).result()
+            self.error = None
+            return dict(self.info, ok=True, real=True)
+        except Exception as e:
+            self.info = None
+            self.error = str(e)
+            raise
+        finally:
+            self.guard.release()
+
+    def run(self, fn, *args):
+        if not self.guard.acquire(False):
+            raise Busy("Another job is already running for this application.")
+        try:
+            if self.probing and not self.probing.done():
+                raise Busy("Waiting for a session check. Make sure the desktop application is responding.")
+            if not self.info:
+                raise Busy("Connect the application before submitting a job.")
+            return self.worker.submit(fn, *args).result()
+        finally:
+            self.guard.release()
+
+    def status(self, verify):
+        if verify and self.info and self.guard.acquire(False):
+            try:
+                # Don't stack probes while a modal dialog in the application is blocking.
+                if self.probing is None:
+                    fn = matlab_version if self.key == "matlab" else cst_probe
+                    self.probing = self.worker.submit(fn)
+                try:
+                    self.probing.result(timeout=2.5)
+                    self.probing = None
+                    self.timeouts = 0
+                except FutureTimeout:
+                    self.timeouts += 1
+                    if self.timeouts < 2:
+                        return dict(self.info, connected=True, busy=True)
+                    self.info = None
+                    self.error = "Session check timed out. Check for open dialogs or restart the bridge."
+                except Exception:
+                    self.probing = None
+                    self.info = None
+                    self.error = "The desktop session ended. Connect again."
+            finally:
+                self.guard.release()
+        return dict(self.info or {}, connected=bool(self.info), busy=self.guard.locked(), error=self.error)
+
+
+APPLICATIONS = {key: Application(key) for key in ("matlab", "cst")}
+
+
 def _parse_release(tag):
     """Parse a MATLAB release tag like 'R2024b' -> (2024, 2). 'a' -> 1, 'b' -> 2; else None."""
     if not tag:
@@ -76,19 +161,29 @@ def _release_of_path(path):
     return "R%d%s" % (rel[0], "a" if rel[1] == 1 else "b")
 
 
+def _matlab_cli_cmds(exe, matlab_cmd):
+    """Execution attempts for a MATLAB command string.
+
+    R2013b and newer use `matlab -batch`; older releases do not know -batch,
+    so they use `-nodesktop -r`. Returns [(argv, method), ...].
+    """
+    rel = _parse_release(exe)
+    use_batch = not (rel and (rel[0] < 2013 or (rel[0] == 2013 and rel[1] == 1)))
+    batch = ([exe, "-batch", matlab_cmd], "MATLAB -batch")
+    legacy = ([exe, "-nodesktop", "-nosplash", "-r", matlab_cmd], "MATLAB -nodesktop -r")
+    return [batch, legacy] if use_batch else [legacy]
+
+
 def find_matlab_exe():
-    global MATLAB_EXE
-    if MATLAB_EXE and os.path.isfile(MATLAB_EXE):
-        return MATLAB_EXE
     candidates = []
-    which = shutil.which("matlab") or shutil.which("matlab.exe")
-    if which:
-        candidates.append(which)
-    env_root = os.environ.get("MATLAB_ROOT")
-    if env_root:
+    root = os.environ.get("MATLAB_ROOT")
+    if root:
         for pat in ("bin/matlab*", "*/bin/matlab*", "*/*/bin/matlab*"):
-            candidates.extend(glob.glob(os.path.join(env_root, pat)))
-    for pattern in [
+            candidates.extend(glob.glob(os.path.join(root, pat)))
+    exe = shutil.which("matlab") or shutil.which("matlab.exe")
+    if exe:
+        candidates.append(exe)
+    for pattern in (
         r"C:\Program Files\MATLAB\R*\bin\matlab.exe",
         r"C:\Program Files\MATLAB\*\bin\matlab.exe",
         r"C:\Program Files (x86)\MATLAB\R*\bin\matlab.exe",
@@ -110,346 +205,372 @@ def find_matlab_exe():
         "/Applications/MATLAB_R*.app/Contents/MacOS/matlab",
         "/Applications/MATLAB_*.app/Contents/MacOS/matlab",
         "/Applications/MATLAB_*.app/bin/matlab",
-    ]:
+    ):
         candidates.extend(glob.glob(pattern))
     uniq = [c for c in dict.fromkeys(candidates) if c and os.path.isfile(c)]
     if not uniq:
         return None
-    # Latest MATLAB first: sort by parsed release (R2025b > R2024b > R2024a ...), then by path.
+    # Latest MATLAB first: R2025b > R2024b > R2024a ...
     uniq.sort(key=lambda pth: (_parse_release(pth) or (0, 0), pth), reverse=True)
-    MATLAB_EXE = uniq[0]
-    return MATLAB_EXE
+    return uniq[0]
 
 
 def find_cst_python_lib_dirs():
-    dirs = []
-    patterns = [
-        r"C:\Program Files\CST Studio Suite*\AMD64\python_cst_libraries",
-        r"C:\Program Files\SIMULIA*\*\python_cst_libraries",
-        r"C:\Program Files\Dassault Systemes\*\AMD64\python_cst_libraries",
-        r"D:\CST Studio Suite*\AMD64\python_cst_libraries",
-        r"C:\Program Files\CST Studio Suite*\\CST Studio Suite\AMD64\python_cst_libraries",
-    ]
-    for p in patterns:
-        dirs.extend(glob.glob(p))
-    for p in sorted(set(dirs), reverse=True):
-        if p not in sys.path and os.path.isdir(p):
-            sys.path.insert(0, p)
-    return dirs
+    roots = [os.environ.get("CST_ROOT", "")]
+    for pattern in (
+        r"C:\Program Files\CST Studio Suite*",
+        r"C:\Program Files\SIMULIA*\*",
+        r"C:\Program Files\Dassault Systemes\*",
+        r"D:\CST Studio Suite*",
+        "/opt/cst*",
+    ):
+        roots.extend(glob.glob(pattern))
+    for base in sorted({r for r in roots if r}):
+        for folder in ("AMD64", "LinuxAMD64", ""):
+            lib = os.path.join(base, folder, "python_cst_libraries")
+            if lib not in sys.path and os.path.isdir(lib):
+                sys.path.insert(0, lib)
+    return roots
 
 
-def find_cst_install_info():
-    lib_dirs = find_cst_python_lib_dirs()
-    exe_candidates = []
-    for pat in [
-        r"C:\Program Files\CST Studio Suite*\CST DESIGN ENVIRONMENT.exe",
-        r"C:\Program Files\SIMULIA\*\CST DESIGN ENVIRONMENT.exe",
-        r"C:\Program Files\CST Studio Suite*\CST Studio Suite\AMD64\*.exe",
-    ]:
-        exe_candidates.extend(glob.glob(pat))
-    exe_candidates = sorted(set(exe_candidates), reverse=True)
+def discover():
+    # Discovery only. Do not open an application or consume a license on pair.
+    from importlib.util import find_spec
 
-    # Try COM detection quickly without launching long process
-    com_available = False
-    try:
-        import win32com.client  # noqa: F401
-        # Check registry ProgID via winreg
+    def installed(package):
+        try:
+            return find_spec(package) is not None
+        except Exception:  # Vendor packages can also reject an incompatible Python release.
+            return False
+
+    def registered(name):
+        if os.name != "nt":
+            return False
         try:
             import winreg
-            k = winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "CSTStudio.Application")
-            winreg.CloseKey(k)
-            com_available = True
-        except Exception:
-            com_available = False
-    except Exception:
-        com_available = False
 
-    has_interface = False
-    try:
-        from cst.interface import DesignEnvironment  # noqa: F401
-        has_interface = True
-    except Exception:
-        has_interface = False
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, name):
+                return True
+        except OSError:
+            return False
 
+    roots = find_cst_python_lib_dirs()
+    cst_python = installed("cst.interface")
+    cst_com = registered("CSTStudio.Application")
+    engine = installed("matlab.engine")
     return {
-        "comAvailable": com_available,
-        "cstInterfaceAvailable": has_interface,
-        "pythonLibDirs": lib_dirs,
-        "cstExe": exe_candidates[0] if exe_candidates else None,
-        "installed": bool(com_available or has_interface or exe_candidates or CST_APP is not None or CST_DE is not None),
+        "matlab": {
+            "installed": bool(find_matlab_exe() or engine or registered("Matlab.Application")),
+            "engineApiAvailable": engine,
+        },
+        "cst": {
+            "installed": bool(cst_com or cst_python or any(r and os.path.isdir(r) for r in roots)),
+            "cstInterfaceAvailable": cst_python,
+            "comAvailable": cst_com and installed("win32com.client"),
+        },
     }
 
 
-def matlab_info():
-    exe = find_matlab_exe()
-    engine_avail = False
-    try:
-        import matlab.engine  # noqa: F401
-        engine_avail = True
-    except Exception:
-        pass
-    return {
-        "installed": bool(exe),
-        "exe": exe,
-        "engineApiAvailable": engine_avail,
-        "engineConnected": MATLAB_ENGINE is not None,
-        "version": MATLAB_VER or _release_of_path(exe),
-        "detectedRelease": _release_of_path(exe),
-    }
+def matlab_version():
+    if MATLAB_ENGINE is not None:
+        version = str(MATLAB_ENGINE.version(nargout=1)).strip()
+    elif MATLAB_COM is not None:
+        version = str(MATLAB_COM.Execute("disp(version)")).strip()
+    elif MATLAB_BATCH and os.path.isfile(MATLAB_BATCH):
+        return "Batch ready"
+    else:
+        raise RuntimeError("MATLAB is not connected.")
+    if not version or "???" in version:
+        raise RuntimeError("No response from MATLAB.")
+    return version[:96]
 
 
-# ---------------------------------------------------------------------------
-# MATLAB execution (persistent MATLAB Engine preferred; matlab -batch fallback)
-# ---------------------------------------------------------------------------
 def connect_matlab():
-    global MATLAB_ENGINE, MATLAB_VER
-    with LOCK:
-        exe = find_matlab_exe()
-        if not exe:
-            raise RuntimeError("MATLAB executable was not found on this PC. Set MATLAB_ROOT environment variable or add <MATLAB>/bin to PATH.")
-        # Try persistent engine first
+    global MATLAB_ENGINE, MATLAB_COM, MATLAB_BATCH
+    if MATLAB_ENGINE is not None or MATLAB_COM is not None:
         try:
-            import matlab.engine  # type: ignore
-            if MATLAB_ENGINE is None:
-                MATLAB_ENGINE = matlab.engine.start_matlab()
-            out = io.StringIO()
-            err = io.StringIO()
-            # matlab.engine stdout redirect param is stdout=..., stderr=...
-            try:
-                MATLAB_ENGINE.eval("v = version;", nargout=0, stdout=out, stderr=err)
-            except TypeError:
-                MATLAB_ENGINE.eval("disp(version)", nargout=0)
-            MATLAB_VER = str(MATLAB_ENGINE.eval("version", nargout=1)).strip()
-            try:
-                rel = str(MATLAB_ENGINE.eval("version('-release')", nargout=1)).strip()
-                if rel:
-                    MATLAB_VER = rel if rel.upper().startswith("R") else "R" + rel
-            except Exception:
-                pass
-            return {"ok": True, "real": True, "method": "MATLAB Engine API (live persistent session)", "version": MATLAB_VER, "release": _release_of_path(exe), "exe": exe}
-        except Exception as eng_err:
-            # Fallback to real MATLAB CLI execution (works with any Python version!)
-            rel = _parse_release(exe)
-            use_batch = not (rel and (rel[0] < 2013 or (rel[0] == 2013 and rel[1] == 1)))
-            attempts = []
-            if use_batch:
-                attempts.append(([exe, "-batch", "disp(version)"], "MATLAB CLI (-batch) real solver"))
-            attempts.append(([exe, "-nodesktop", "-nosplash", "-r", "disp(version); exit;"], "MATLAB CLI (-nodesktop -r) real solver"))
-            last_out = ""
-            for cmd, method in attempts:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, cwd=JOBS_ROOT)
-                last_out = (proc.stdout or "") + (proc.stderr or "")
-                if proc.returncode == 0:
-                    m = re.search(r"R\d{4}[ab]", last_out) or re.search(r"(\d+\.\d+\.\d+\.\d+)", last_out)
-                    MATLAB_VER = m.group(0) if m else last_out.strip().splitlines()[-1][:80]
-                    return {
-                        "ok": True, "real": True,
-                        "method": method,
-                        "version": MATLAB_VER, "release": _release_of_path(exe), "exe": exe,
-                        "note": "Running via " + method + ". (Engine API unavailable for this Python version: " + str(eng_err)[:100] + ")",
-                    }
-            raise RuntimeError(f"MATLAB failed to start: {last_out[-1200:]}")
+            return {
+                "method": "MATLAB Engine" if MATLAB_ENGINE is not None else "MATLAB Desktop COM",
+                "version": matlab_version(),
+            }
+        except Exception:
+            MATLAB_ENGINE = MATLAB_COM = None
+    MATLAB_BATCH = None
+    engine = None
+    try:
+        import matlab.engine as engine
 
+        # A user can explicitly share an already open MATLAB desktop by calling
+        # matlab.engine.shareEngine in its command window.
+        names = engine.find_matlab()
+        if names:
+            MATLAB_ENGINE = engine.connect_matlab(names[0])
+            return {"method": "Shared MATLAB Engine", "version": matlab_version()}
+    except Exception:
+        MATLAB_ENGINE = None
+    if os.name == "nt":
+        try:
+            import win32com.client
 
-def wrap_matlab_export(user_code, job_dir):
-    safe_dir = job_dir.replace("\\", "/")
-    return (
-        "try\n"
-        + user_code
-        + "\n"
-        "catch NOVAA_ME\n"
-        "  fprintf(2, 'NOVAA_MATLAB_ERROR: %s\\n', NOVAA_ME.message);\n"
-        "end\n"
-        "% NOVAA figure export\n"
-        "novaa_figs_a = findall(0, 'Type', 'figure');\n"
-        "try, novaa_figs_b = findall(0, '-isa', 'matlab.ui.Figure'); catch, novaa_figs_b = []; end\n"
-        "novaa_all_figs = unique([novaa_figs_a(:); novaa_figs_b(:)]);\n"
-        "% unique() sorts ascending by handle = creation order: EVERY figure the script created is exported, in order\n"
-        "for novaa_i = 1:numel(novaa_all_figs)\n"
-        "  try\n"
-        "    novaa_fh = novaa_all_figs(novaa_i);\n"
-        "    novaa_out = fullfile('" + safe_dir + "', sprintf('novaa_matlab_fig_%02d.png', novaa_i));\n"
-        "    try, exportgraphics(novaa_fh, novaa_out, 'Resolution', 200); catch, saveas(novaa_fh, novaa_out); end\n"
-        "  catch\n"
-        "  end\n"
-        "end\n"
-        "fprintf('NOVAA_DONE_OK\\n');\n"
+            MATLAB_COM = win32com.client.GetActiveObject("Matlab.Desktop.Application")
+            return {"method": "Shared MATLAB Desktop COM", "version": matlab_version()}
+        except Exception:
+            MATLAB_COM = None
+    if engine is not None:
+        try:
+            MATLAB_ENGINE = engine.start_matlab()
+            return {"method": "MATLAB Engine", "version": matlab_version()}
+        except Exception:
+            MATLAB_ENGINE = None
+    if os.name == "nt":
+        try:
+            import win32com.client
+
+            MATLAB_COM = win32com.client.Dispatch("Matlab.Desktop.Application")
+            return {"method": "MATLAB Desktop COM", "version": matlab_version()}
+        except Exception:
+            MATLAB_COM = None
+    exe = find_matlab_exe()
+    if not exe:
+        raise RuntimeError(
+            "MATLAB was not found. Install the licensed application and set MATLAB_ROOT or add its bin directory to PATH. For a running session, install MATLAB Engine for Python and call matlab.engine.shareEngine."
+        )
+    # A batch probe only proves that a job can start, not a persistent connection.
+    probe_text = "fprintf('NOVAA_VERSION:%s %s\\n',version,version('-release'))"
+    last_out = ""
+    for argv, method in _matlab_cli_cmds(exe, probe_text):
+        probe = subprocess.run(
+            argv,
+            cwd=JOBS_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            timeout=180,
+        )
+        last_out = probe.stdout or ""
+        match = re.search("NOVAA_VERSION:([^\r\n]+)", last_out)
+        if probe.returncode == 0 and match:
+            MATLAB_BATCH = exe
+            raw_ver = match[1].strip()
+            m_rel = re.search(r"R\d{4}[ab]", raw_ver)
+            ver_out = m_rel.group(0) if m_rel else raw_ver[:96]
+            return {"method": method, "batch": True, "version": ver_out}
+    raise RuntimeError(
+        "MATLAB batch check failed. Verify your license and MATLAB installation. "
+        + last_out[-340:]
     )
 
 
-def _run_matlab_cli(exe, script_path, job_dir, timeout_sec):
-    """Run a .m script in real MATLAB; returns (stdout, stderr, method).
+def m_string(value):
+    return str(value).replace("\\", "/").replace("'", "''")
 
-    R2013b and newer use `matlab -batch`. Older releases do not know -batch,
-    so they use `-nodesktop -r "run(...); exit"`. If a -batch attempt fails
-    instantly with an option error, the legacy form is retried automatically.
-    """
-    run_cmd = "run('" + script_path.replace("\\", "/") + "')"
-    rel = _parse_release(exe)
-    use_batch = not (rel and (rel[0] < 2013 or (rel[0] == 2013 and rel[1] == 1)))
-    batch_cmd = [exe, "-batch", run_cmd]
-    legacy_cmd = [exe, "-nodesktop", "-nosplash", "-r", run_cmd + "; exit;"]
-    if use_batch:
-        attempts = [(batch_cmd, "MATLAB CLI (-batch)"), (legacy_cmd, "MATLAB CLI (-nodesktop -r)")]
+
+def matlab_entry(job_dir, run_dir, script_id):
+    # The nested script has its own function workspace. Even scripts which
+    # clear variables cannot reset the outer list of pre-existing figures.
+    return f"""novaa_export_job();
+function novaa_export_job()
+  oldDir = pwd; oldPath = path;
+  restoreDir = onCleanup(@() cd(oldDir));
+  restorePath = onCleanup(@() path(oldPath));
+  existing = findall(groot, 'Type', 'figure');
+  addpath('{m_string(job_dir)}','-begin');
+  cd('{m_string(run_dir)}');
+  novaa_do_run();
+  drawnow;
+  figs = findall(groot, 'Type', 'figure');
+  try, ufigs = findall(groot, '-isa', 'matlab.ui.Figure'); catch, ufigs = []; end
+  figs = sort(unique([figs(:); ufigs(:)]));
+  k = 0;
+  for n=1:numel(figs)
+    f=figs(n);
+    if any(f == existing(isgraphics(existing))), continue; end
+    k=k+1;
+    filename=fullfile('{m_string(job_dir)}',sprintf('novaa_matlab_fig_%02d.png', k));
+    try
+      exportgraphics(f,filename,'Resolution',200);
+    catch
+      saveas(f,filename);
+    end
+  end
+  disp('NOVAA_DONE_OK:{script_id}');
+end
+function novaa_do_run()
+  novaa_input_{script_id};
+  if exist('novaa_patch_samples','var') && isnumeric(novaa_patch_samples) && size(novaa_patch_samples,2)==2
+     writematrix(novaa_patch_samples, '{m_string(job_dir)}/s11.csv');
+  end
+end
+"""
+
+
+def run_matlab(code, timeout_sec=480, work_dir=None):
+    if not str(code).strip():
+        raise ValueError("Provide a MATLAB script.")
+    t0 = time.monotonic()
+    job_dir = new_job("matlab")
+    run_dir = job_dir
+    if work_dir:
+        candidate = os.path.realpath(work_dir)
+        root = os.path.realpath(KIT_WORK_DIR)
+        if not os.path.isdir(candidate) or os.path.commonpath([candidate, root]) != root:
+            raise ValueError("Choose a working folder inside the bridge kit folder.")
+        run_dir = candidate
+    script_id = secrets.token_hex(6)
+    marker = "NOVAA_DONE_OK:" + script_id
+    entry = os.path.join(job_dir, "novaa_entry.m")
+    with open(os.path.join(job_dir, "novaa_input_" + script_id + ".m"), "w", encoding="utf-8") as f:
+        f.write(code)
+    with open(entry, "w", encoding="utf-8") as f:
+        f.write(matlab_entry(job_dir, run_dir, script_id))
+    cmd = "run('" + m_string(entry) + "');"
+    # An execution error must never rerun the script on another backend.
+    if MATLAB_ENGINE is not None:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        MATLAB_ENGINE.eval(cmd, nargout=0, stdout=stdout, stderr=stderr)
+        output = stdout.getvalue() + "\n" + stderr.getvalue()
+        method = "MATLAB Engine"
+    elif MATLAB_COM is not None:
+        output = str(MATLAB_COM.Execute(cmd))
+        method = "Desktop COM"
+    elif MATLAB_BATCH:
+        t_start = time.monotonic()
+        output = ""
+        method = "MATLAB -batch"
+        proc = None
+        for argv, meth in _matlab_cli_cmds(MATLAB_BATCH, cmd):
+            proc = subprocess.run(
+                argv,
+                cwd=job_dir,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+                timeout=max(10, min(600, timeout_sec)),
+            )
+            output = proc.stdout or ""
+            method = meth
+            if proc.returncode == 0:
+                break
+            joined = output.lower()
+            if meth == "MATLAB -batch" and (
+                "-batch" in joined
+                or "unrecognized" in joined
+                or "unknown option" in joined
+                or "invalid option" in joined
+                or (time.monotonic() - t_start) < 20
+            ):
+                continue
+            break
+        if proc is None or proc.returncode != 0:
+            raise RuntimeError("MATLAB batch failed: " + output[-1000:])
     else:
-        attempts = [(legacy_cmd, "MATLAB CLI (-nodesktop -r)")]
-    out_text, err_text, method_used = "", "", attempts[0][1]
-    for idx, (cmd, method) in enumerate(attempts):
-        method_used = method
-        t_start = time.time()
-        proc = subprocess.Popen(cmd, cwd=job_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        try:
-            o, e = proc.communicate(timeout=timeout_sec)
-            timed_out = False
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            o, e = proc.communicate()
-            timed_out = True
-        out_text, err_text = o or "", e or ""
-        if timed_out:
-            err_text += "\nNOVAA_TIMEOUT: MATLAB exceeded %ds limit." % timeout_sec
-            break
-        if proc.returncode == 0:
-            break
-        joined = (out_text + " " + err_text).lower()
-        fast_fail = (time.time() - t_start) < 20
-        looks_unsupported = ("-batch" in joined) or ("unrecognized" in joined) or ("unknown option" in joined) or ("invalid option" in joined)
-        if idx == 0 and len(attempts) > 1 and (looks_unsupported or fast_fail):
-            continue
-        break
-    return out_text, err_text, method_used
-
-
-def run_matlab(code, timeout_sec=240):
-    global MATLAB_ENGINE, MATLAB_VER
-    exe = find_matlab_exe()
-    if not exe:
-        raise RuntimeError("MATLAB not found on this PC. Connect MATLAB first.")
-    job_dir = os.path.join(JOBS_ROOT, "matlab_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
-    os.makedirs(job_dir, exist_ok=True)
-    wrapped = wrap_matlab_export(code, job_dir)
-    script_path = os.path.join(job_dir, "novaa_script.m")
-    with open(script_path, "w", encoding="utf-8") as f:
-        f.write(wrapped)
-
-    t0 = time.time()
-    out_text = ""
-    err_text = ""
-    method_used = ""
-
-    used_engine = False
-    with LOCK:
-        if MATLAB_ENGINE is not None:
-            try:
-                sout, serr = io.StringIO(), io.StringIO()
-                run_line = "cd('" + job_dir.replace("\\", "/") + "'); run('novaa_script.m');"
-                try:
-                    MATLAB_ENGINE.eval(run_line, nargout=0, stdout=sout, stderr=serr)
-                except TypeError:
-                    MATLAB_ENGINE.eval(run_line, nargout=0)
-                out_text, err_text = sout.getvalue(), serr.getvalue()
-                method_used = "MATLAB Engine API (persistent)"
-                used_engine = True
-            except Exception as e:
-                out_text += f"\n[Engine session ended: {e}] Falling back to matlab -batch.\n"
-                MATLAB_ENGINE = None
-
-    if not used_engine:
-        # Real MATLAB execution (-batch on R2013b+, legacy -r fallback on older releases)
-        cli_out, cli_err, method_used = _run_matlab_cli(exe, script_path, job_dir, timeout_sec)
-        out_text += cli_out or ""
-        err_text += cli_err or ""
-
+        raise RuntimeError("Connect MATLAB first.")
+    if marker not in output:
+        raise RuntimeError("MATLAB did not finish this script. " + output[-1000:])
+    output = output.replace(marker, "").strip()
     images = []
-    png_files = sorted(glob.glob(os.path.join(job_dir, "novaa_matlab_fig_*.png")))
-    for pf in png_files[:12]:
-        try:
-            with open(pf, "rb") as pfh:
-                images.append("data:image/png;base64," + base64.b64encode(pfh.read()).decode("ascii"))
-        except Exception:
-            pass
-
-    duration = round(time.time() - t0, 2)
-    ok = "NOVAA_MATLAB_ERROR" not in (out_text + err_text)
-    if err_text.strip():
-        out_text += "\n--- stderr ---\n" + err_text.strip()
-
+    for filename in sorted(glob.glob(os.path.join(job_dir, "novaa_matlab_fig_*.png")))[:12]:
+        if os.path.islink(filename) or os.path.getsize(filename) > 8 * 1024 * 1024:
+            continue
+        with open(filename, "rb") as image:
+            images.append("data:image/png;base64," + base64.b64encode(image.read()).decode("ascii"))
+    data = parse_ascii_2col(os.path.join(job_dir, "s11.csv"))
+    sweep = [
+        {"freq": row[0], "s11": row[1]} for row in data if all(math.isfinite(value) for value in row[:2])
+    ]
+    RECENT_JOBS.add(job_dir)
     return {
-        "ok": ok, "real": True, "method": method_used,
-        "output": out_text.strip() or "MATLAB finished (no text output).",
-        "images": images, "imageCount": len(images),
-        "jobDir": job_dir, "durationSec": duration,
+        "ok": True,
+        "real": True,
+        "method": method,
+        "jobId": script_id,
+        "jobDir": job_dir,
+        "durationSec": round(time.monotonic() - t0, 2),
+        "s11": sweep,
+        "images": images,
+        "output": output[-60000:] or "Script finished without console output.",
     }
 
 
-# ---------------------------------------------------------------------------
-# CST Studio Suite real control (COM / cst.interface / MATLAB actxserver fallback)
-# ---------------------------------------------------------------------------
-def connect_cst_com():
-    global CST_APP
-    import win32com.client  # type: ignore
-    if CST_APP is None:
-        CST_APP = win32com.client.Dispatch("CSTStudio.Application")
-    try:
-        CST_APP.Visible = True
-    except Exception:
-        pass
-    return CST_APP
+def com_object(app, name):
+    obj = getattr(app, name)
+    # With late binding a CST interface may be exposed as a no-argument method.
+    return obj() if callable(obj) and not hasattr(obj, "_oleobj_") else obj
 
 
-def connect_cst_interface():
-    global CST_DE
-    find_cst_python_lib_dirs()
-    from cst.interface import DesignEnvironment  # type: ignore
-    if CST_DE is None:
-        CST_DE = DesignEnvironment.new()
-    return CST_DE
+def cst_probe():
+    if CST_DE is not None:
+        check = getattr(CST_DE, "is_connected", None)
+        if check is not None and not (check() if callable(check) else check):
+            raise RuntimeError("CST Studio is not responding.")
+        listing = getattr(CST_DE, "get_open_projects", None)
+        if callable(listing):
+            listing()
+        version = getattr(CST_DE, "version", None)
+        return str(version() if callable(version) else version or "CST Studio Suite")
+    if CST_APP is not None:
+        for attr in ("FullVersion", "Version", "GetVersion"):
+            try:
+                value = getattr(CST_APP, attr)
+                version = value() if callable(value) else value
+                if version:
+                    return str(version)[:100]
+            except Exception:
+                continue
+        # Some CST releases don't expose an application version property.
+        # Verify the automation object is still reachable without making a model.
+        CST_APP._oleobj_.GetIDsOfNames("NewMWS")
+        return "CST Studio Suite"
+    raise RuntimeError("No active CST session.")
 
 
 def connect_cst():
-    with LOCK:
-        # 1) COM (Windows, persistent visible CST Studio Suite)
+    global CST_APP, CST_DE, CST_PRJ
+    if CST_DE is not None or CST_APP is not None:
         try:
-            app = connect_cst_com()
-            ver = ""
-            for attr in ("FullVersion", "Version"):
-                try:
-                    v = getattr(app, attr)
-                    ver = str(v() if callable(v) else v)
-                    break
-                except Exception:
-                    continue
-            return {"ok": True, "real": True, "method": "CST COM (CSTStudio.Application)", "version": ver or "CST Studio Suite", "visible": True}
-        except Exception as com_err:
-            com_msg = str(com_err)
-        # 2) cst.interface DesignEnvironment
+            return {
+                "version": cst_probe(),
+                "method": "CST Python interface" if CST_DE is not None else "CST COM",
+            }
+        except Exception:
+            CST_APP = CST_DE = CST_PRJ = None
+    find_cst_python_lib_dirs()
+    details = []
+    try:
+        from cst.interface import DesignEnvironment as DE
+
+        if hasattr(DE, "connect_to_any_or_new"):
+            CST_DE = DE.connect_to_any_or_new()
+        else:
+            from cst import interface
+
+            sessions = list(getattr(interface, "running_design_environments", lambda: [])())
+            if sessions and hasattr(DE, "connect"):
+                CST_DE = DE.connect(sessions[0])
+            else:
+                CST_DE = DE.new() if hasattr(DE, "new") else DE()
+        return {"method": "CST Python interface", "version": cst_probe()}
+    except Exception as exc:
+        CST_DE = None
+        details.append("Python: " + str(exc)[:200])
+    if os.name == "nt":
         try:
-            de = connect_cst_interface()
-            return {"ok": True, "real": True, "method": "CST Python Library (cst.interface)", "version": "CST Studio Suite (cst.interface)"}
-        except Exception as cst_err:
-            cst_msg = str(cst_err)
-        # 3) MATLAB actxserver('CSTStudio.application') — MATLAB can drive CST via COM natively!
-        if find_matlab_exe():
+            import win32com.client
+
             try:
-                r = run_matlab("cst_test = actxserver('CSTStudio.application'); disp('CST_FROM_MATLAB_OK');", timeout_sec=120)
-                if "CST_FROM_MATLAB_OK" in r["output"]:
-                    return {"ok": True, "real": True, "method": "MATLAB COM link (actxserver('CSTStudio.application'))", "version": "CST via MATLAB actxserver"}
+                CST_APP = win32com.client.GetActiveObject("CSTStudio.Application")
             except Exception:
-                pass
-        raise RuntimeError(
-            "Could not connect to CST Studio Suite on this PC. Details: "
-            f"COM: {com_msg[:200]} | cst.interface: {cst_msg[:200]}. "
-            "Make sure CST Studio Suite is installed and licensed, and run 'pip install pywin32' for COM control."
-        )
-
-
-def download_file(url, dest, token=None):
-    headers = {"User-Agent": "NOVAA-Bridge"}
-    if token:
-        headers["Authorization"] = "token " + token
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=120) as resp, open(dest, "wb") as out:
-        shutil.copyfileobj(resp, out)
+                CST_APP = win32com.client.Dispatch("CSTStudio.Application")
+            return {"method": "CST COM", "version": cst_probe()}
+        except Exception as exc:
+            CST_APP = None
+            details.append("COM: " + str(exc)[:200])
+    raise RuntimeError(
+        "CST Studio is unavailable. Check the installation, license and CST Python libraries (or pywin32 on Windows). "
+        + " · ".join(details)
+    )
 
 
 def build_patch_vba(p):
@@ -467,73 +588,166 @@ def build_patch_vba(p):
     shape = str(p.get("shape", "patch")).lower()
     dual = bool(p.get("dualPol", False))
 
+    if (
+        not all(math.isfinite(n) and n > 0 for n in [f0, fmin, fmax, er, h, pw, pl, gw, gl])
+        or fmin >= fmax
+        or not 0 <= tand < 1
+    ):
+        raise ValueError("Enter valid frequencies, material properties and dimensions.")
+    if pw > gw or pl > gl or er < 1 or not 0.1 <= f0 <= 40:
+        raise ValueError("Check the patch fits the ground and frequency is within 0.1–40 GHz.")
     lines = [
-        "With Units", ' .Geometry "mm"', ' .Frequency "GHz"', ' .Time "ns"', 'End With',
-        "With Background", ' .Type "Normal"', ' .Epsilon "1.0"', ' .Mue "1.0"', 'End With',
-        "With Material", ' .Reset', ' .Name "Substrate_NOVAA"', ' .Folder ""', ' .Type "Normal"', ' .Epsilon "%s"' % er,
-        ' .Mue "1.0"', ' .TanD "%s"' % tand, ' .TanDFreq "%s"' % f0, ' .TanDGiven "True"', ' .Create', 'End With',
+        'Component.New "antenna"',
+        "With Units",
+        ' .Geometry "mm"',
+        ' .Frequency "GHz"',
+        ' .Time "ns"',
+        "End With",
+        "With Background",
+        ' .Type "Normal"',
+        ' .Epsilon "1.0"',
+        ' .Mue "1.0"',
+        "End With",
+        "With Material",
+        " .Reset",
+        ' .Name "Substrate_NOVAA"',
+        ' .Folder ""',
+        ' .Type "Normal"',
+        ' .Epsilon "%s"' % er,
+        ' .Mue "1.0"',
+        ' .TanD "%s"' % tand,
+        ' .TanDFreq "%s"' % f0,
+        ' .TanDGiven "True"',
+        " .Create",
+        "End With",
+        "With Material",
+        " .Reset",
+        ' .Name "Novaa Antenna_Cu"',
+        ' .Type "Lossy metal"',
+        ' .Kappa "5.8e7"',
+        ' .Mue "1"',
+        " .Create",
+        "End With",
         # Ground plane (z = -0.035 .. 0)
-        "With Brick", ' .Reset', ' .Name "ground"', ' .Component "antenna"', ' .Material "Copper (annealed)"',
-        ' .Xrange "%s", "%s"' % (-gw/2, gw/2), ' .Yrange "%s", "%s"' % (-gl/2, gl/2),
-        ' .Zrange "-0.035", "0"', ' .Create', 'End With',
+        "With Brick",
+        " .Reset",
+        ' .Name "ground"',
+        ' .Component "antenna"',
+        ' .Material "Novaa Antenna_Cu"',
+        ' .Xrange "%s", "%s"' % (-gw / 2, gw / 2),
+        ' .Yrange "%s", "%s"' % (-gl / 2, gl / 2),
+        ' .Zrange "-0.035", "0"',
+        " .Create",
+        "End With",
         # Substrate slab (z = 0 .. h)
-        "With Brick", ' .Reset', ' .Name "substrate"', ' .Component "antenna"', ' .Material "Substrate_NOVAA"',
-        ' .Xrange "%s", "%s"' % (-gw/2, gw/2), ' .Yrange "%s", "%s"' % (-gl/2, gl/2),
-        ' .Zrange "0", "%s"' % h, ' .Create', 'End With',
+        "With Brick",
+        " .Reset",
+        ' .Name "substrate"',
+        ' .Component "antenna"',
+        ' .Material "Substrate_NOVAA"',
+        ' .Xrange "%s", "%s"' % (-gw / 2, gw / 2),
+        ' .Yrange "%s", "%s"' % (-gl / 2, gl / 2),
+        ' .Zrange "0", "%s"' % h,
+        " .Create",
+        "End With",
     ]
     if shape == "cross":
-        sw = float(p.get("armW", pw * 0.45))
+        sw = min(pw, pl) * 0.45
         lines += [
-            "With Brick", ' .Reset', ' .Name "patch_arm1"', ' .Component "antenna"', ' .Material "Copper (annealed)"',
-            ' .Xrange "%s", "%s"' % (-pw/2, pw/2), ' .Yrange "%s", "%s"' % (-sw/2, sw/2),
-            ' .Zrange "%s", "%s"' % (h, h + 0.035), ' .Create', 'End With',
-            "With Brick", ' .Reset', ' .Name "patch_arm2"', ' .Component "antenna"', ' .Material "Copper (annealed)"',
-            ' .Xrange "%s", "%s"' % (-sw/2, sw/2), ' .Yrange "%s", "%s"' % (-pl/2, pl/2),
-            ' .Zrange "%s", "%s"' % (h, h + 0.035), ' .Create', 'End With',
+            "With Brick",
+            " .Reset",
+            ' .Name "patch_arm1"',
+            ' .Component "antenna"',
+            ' .Material "Novaa Antenna_Cu"',
+            ' .Xrange "%s", "%s"' % (-pw / 2, pw / 2),
+            ' .Yrange "%s", "%s"' % (-sw / 2, sw / 2),
+            ' .Zrange "%s", "%s"' % (h, h + 0.035),
+            " .Create",
+            "End With",
+            "With Brick",
+            " .Reset",
+            ' .Name "patch_arm2"',
+            ' .Component "antenna"',
+            ' .Material "Novaa Antenna_Cu"',
+            ' .Xrange "%s", "%s"' % (-sw / 2, sw / 2),
+            ' .Yrange "%s", "%s"' % (-pl / 2, pl / 2),
+            ' .Zrange "%s", "%s"' % (h, h + 0.035),
+            " .Create",
+            "End With",
         ]
     else:
         lines += [
-            "With Brick", ' .Reset', ' .Name "patch"', ' .Component "antenna"', ' .Material "Copper (annealed)"',
-            ' .Xrange "%s", "%s"' % (-pw/2, pw/2), ' .Yrange "%s", "%s"' % (-pl/2, pl/2),
-            ' .Zrange "%s", "%s"' % (h, h + 0.035), ' .Create', 'End With',
+            "With Brick",
+            " .Reset",
+            ' .Name "patch"',
+            ' .Component "antenna"',
+            ' .Material "Novaa Antenna_Cu"',
+            ' .Xrange "%s", "%s"' % (-pw / 2, pw / 2),
+            ' .Yrange "%s", "%s"' % (-pl / 2, pl / 2),
+            ' .Zrange "%s", "%s"' % (h, h + 0.035),
+            " .Create",
+            "End With",
         ]
 
-    # Feed probe position along Y
-    fy = pl * 0.25
-    lines += [
-        # Feed pin conductor from ground to patch (copper pin at feed point)
-        "With Cylinder", ' .Reset', ' .Name "feed_pin1"', ' .Component "antenna"', ' .Material "Copper (annealed)"',
-        ' .OuterRadius "0.25"', ' .InnerRadius "0"', ' .Axis "z"', ' .Zrange "0", "%s"' % (h + 0.035),
-        ' .Xcenter "0"', ' .Ycenter "%s"' % fy, ' .Segments "0"', ' .Create', 'End With',
-        # Discrete port (from ground to feed line height, offset slightly so it lands on mesh well)
-        "With DiscretePort", ' .Reset', ' .PortNumber "1"', ' .Type "SParameter"', ' .Impedance "50.0"',
-        ' .SetP1 "False", "0", "%s", "0.0"' % fy, ' .SetP2 "False", "0", "%s", "%s"' % (fy, h),
-        ' .LocalCoordinates "False"', ' .Monitor "True"', ' .Create', 'End With',
-    ]
+    if shape == "cross":
+        lines.append('Solid.Add "antenna:patch_arm1", "antenna:patch_arm2"')
+
+    # Lumped excitation spans the dielectric. Never add a parallel copper short.
+    feeds = [(0, -pl * 0.22)]
     if dual:
-        fx2 = pw * 0.25
-        lines += [
-            "With Cylinder", ' .Reset', ' .Name "feed_pin2"', ' .Component "antenna"', ' .Material "Copper (annealed)"',
-            ' .OuterRadius "0.25"', ' .InnerRadius "0"', ' .Axis "z"', ' .Zrange "0", "%s"' % (h + 0.035),
-            ' .Xcenter "%s"' % fx2, ' .Ycenter "0"', ' .Segments "0"', ' .Create', 'End With',
-            "With DiscretePort", ' .Reset', ' .PortNumber "2"', ' .Type "SParameter"', ' .Impedance "50.0"',
-            ' .SetP1 "False", "%s", "0", "0.0"' % fx2, ' .SetP2 "False", "%s", "0", "%s"' % (fx2, h),
-            ' .LocalCoordinates "False"', ' .Monitor "True"', ' .Create', 'End With',
-        ]
+        feeds.append((pw * 0.22, 0))
+    for idx, (fx, fy) in enumerate(feeds, 1):
+        lines.extend(
+            [
+                "With DiscretePort",
+                " .Reset",
+                f' .PortNumber "{idx}"',
+                ' .Type "SParameter"',
+                ' .Impedance "50.0"',
+                f' .SetP1 "False", "{fx}", "{fy}", "0"',
+                f' .SetP2 "False", "{fx}", "{fy}", "{h}"',
+                ' .LocalCoordinates "False"',
+                ' .Monitor "True"',
+                " .Create",
+                "End With",
+            ]
+        )
 
     # Boundaries open (expanded by λ/4 via boundary offset)
     bloat = max(20, (c_lambda_mm(f0)) * 0.35)
-    bx = gw/2 + bloat
-    by = gl/2 + bloat
-    bz0 = -bloat
-    bz1 = h + bloat
     lines += [
-        "With Boundary", ' .Xmin "open"', ' .Xmax "open"', ' .Ymin "open"', ' .Ymax "open"', ' .Zmin "open"', ' .Zmax "open"', 'End With',
-        "With Background", ' .ApplyInAllDirections "False"', ' .XminSpace "%s"' % bloat, ' .XmaxSpace "%s"' % bloat,
-        ' .YminSpace "%s"' % bloat, ' .YmaxSpace "%s"' % bloat, ' .ZminSpace "%s"' % bloat, ' .ZmaxSpace "%s"' % bloat, 'End With',
-        "With Monitor", ' .Reset', ' .Name "farfield (f=%s)"' % f0, ' .Dimension "3D"', ' .MonitorType "Farfield"', ' .Frequency "%s"' % f0, ' .Create', 'End With',
-        f"Solver.FrequencyRange \"{fmin:.4f}\", \"{fmax:.4f}\"",
-        "With Solver", ' .CalculationType "TD-S"', ' .StimulationPort "1"', ' .StimulationMode "All"', ' .SteadyStateLimit "-30"', 'End With',
+        "With Boundary",
+        ' .Xmin "open"',
+        ' .Xmax "open"',
+        ' .Ymin "open"',
+        ' .Ymax "open"',
+        ' .Zmin "open"',
+        ' .Zmax "open"',
+        "End With",
+        "With Background",
+        ' .ApplyInAllDirections "False"',
+        ' .XminSpace "%s"' % bloat,
+        ' .XmaxSpace "%s"' % bloat,
+        ' .YminSpace "%s"' % bloat,
+        ' .YmaxSpace "%s"' % bloat,
+        ' .ZminSpace "%s"' % bloat,
+        ' .ZmaxSpace "%s"' % bloat,
+        "End With",
+        "With Monitor",
+        " .Reset",
+        ' .Name "farfield (f=%s)"' % f0,
+        ' .Dimension "3D"',
+        ' .MonitorType "Farfield"',
+        ' .Frequency "%s"' % f0,
+        " .Create",
+        "End With",
+        f'Solver.FrequencyRange "{fmin:.4f}", "{fmax:.4f}"',
+        "With Solver",
+        ' .CalculationType "TD-S"',
+        ' .StimulationPort "All"',
+        ' .StimulationMode "All"',
+        ' .SteadyStateLimit "-30"',
+        "End With",
     ]
     return lines
 
@@ -563,442 +777,476 @@ def parse_ascii_2col(path):
     return pts
 
 
-def extract_cst_results(mws, job_dir):
-    """Extract S11 (and S22 if present) and farfield from CST project COM handle."""
-    s11_pts = []
-    s22_pts = []
-    ff_pts = []
-    s11_path = os.path.join(job_dir, "cst_s11_ascii.txt")
-    s22_path = os.path.join(job_dir, "cst_s22_ascii.txt")
-    ff_path = os.path.join(job_dir, "cst_farfield_ascii.txt")
+def frequency_factor(label):
+    unit = re.search(r"\b([GMK]?Hz)\b", str(label), re.I)
+    return {"GHZ": 1.0, "MHZ": 0.001, "KHZ": 0.000001, "HZ": 1e-9}.get(unit[1].upper()) if unit else None
 
-    def export_tree(tree_path, dest, view="magnitudedb"):
-        vba = (
-            f'SelectTreeItem "{tree_path}"\n'
-            f'With Plot1D\n .Plotview "{view}"\nEnd With\n'
-            f'With ASCIIExport\n .Reset\n .FileName "{dest.replace(chr(92), "/")}"\n .Execute\nEnd With'
-        )
-        try:
-            mws.AddToHistory("Export result " + str(time.time()), vba)
-            # AddToHistory on result export executes immediately or via Rebuild
-            try:
-                mws.Rebuild()
-            except Exception:
-                pass
-            if os.path.isfile(dest):
-                return True
-        except Exception:
-            pass
-        # Direct COM fallback
-        try:
-            mws.SelectTreeItem(tree_path)
-            ae = mws.ASCIIExport
-            ae.Reset()
-            ae.FileName(dest)
-            ae.Execute()
-            if os.path.isfile(dest):
-                return True
-        except Exception:
-            pass
-        return False
 
-    # S11 curve
-    if export_tree(r"1D Results\S-Parameters\S1,1", s11_path, "magnitudedb"):
-        rows = parse_ascii_2col(s11_path)
-        for r in rows:
-            # CST exports freq in GHz if project units GHz
-            f = r[0]
-            val = r[1]
-            s11_pts.append({"freq": round(f, 5), "s11": round(val, 3), "vswr": round(min(50, (1 + min(0.99999, 10**(val/20))) / max(1e-5, (1 - min(0.99999, 10**(val/20))))) if val <= 5 else 1, 3)})
+def cst_python_sweeps(project, log):
+    # CST stores complex scattering coefficients, not signed decibel samples.
+    import cst.results
+
+    file = cst.results.ProjectFile(project, allow_interactive=True)
+    data = file.get_3d()
+    sweeps = []
+    for port in [1, 2]:
+        name = rf"1D Results\S-Parameters\S{port},{port}"
+        rows = []
+        try:
+            signal = data.get_result_item(name)
+            unit = getattr(signal, "get_xunit", None)
+            factor = frequency_factor(unit()) if callable(unit) else None
+            if not factor and port == 1:
+                log.append("No axis unit metadata: using GHz. Check the project frequency units.")
+            for x, y in zip(signal.get_xdata(), signal.get_ydata()):
+                freq = float(x) * (factor or 1.0)
+                magnitude = abs(complex(y))
+                if math.isfinite(freq) and math.isfinite(magnitude):
+                    db = 20 * math.log10(max(magnitude, 1e-15))
+                    rows.append({"freq": freq, "s11": round(db, 5)})
+        except Exception as exc:
+            if port == 1:
+                log.append("CST results: " + str(exc)[:200])
+        sweeps.append(rows)
+    return sweeps
+
+
+def exported_frequencies(filename, log):
+    if not os.path.isfile(filename):
+        return []
+    with open(filename, encoding="utf-8", errors="replace") as src:
+        header = " ".join(src.readline() for _ in range(3))
+    factor = frequency_factor(header)
+    if not factor:
+        log.append("Using GHz for the exported frequency axis. Verify project units.")
+    return [
+        {"freq": x[0] * (factor or 1.0), "s11": x[1]}
+        for x in parse_ascii_2col(filename)
+        if all(math.isfinite(n) for n in x[:2])
+    ]
+
+
+def export_cst(project, tree, filename, network=True):
+    # Postprocessing belongs outside the history list: a rebuild would discard
+    # the new solution. Do not export the previous selection if the tree is absent.
+    if CST_APP is not None:
+        if not project.SelectTreeItem(tree):
+            return False
+        if network:
+            com_object(project, "Plot1D").PlotView("magnitudedb")
+        exporter = com_object(project, "ASCIIExport")
+        exporter.Reset()
+        exporter.FileName(filename)
+        exporter.Execute()
     else:
-        # Result1D fallback (webcast confirmed mws.Result1D(...).Save(file))
-        try:
-            res = mws.Result1D("1D Results\\S-Parameters\\S1,1")
-            res.Save(s11_path)
-            rows = parse_ascii_2col(s11_path)
-            for r in rows:
-                s11_pts.append({"freq": round(r[0], 5), "s11": round(r[1], 3)})
-        except Exception:
-            pass
-
-    export_tree(r"1D Results\S-Parameters\S2,2", s22_path, "magnitudedb")
-    for r in parse_ascii_2col(s22_path):
-        s22_pts.append({"freq": round(r[0], 5), "s11": round(r[1], 3)})
-
-    # Farfield Phi=90 cut from farfield ASCII (theta, phi, dB pattern)
-    for tree_name in [r"Farfields\farfield", r"Farfields"]:
-        pass
-    try:
-        # Find exact farfield tree path via TreeItemExists
-        ff_tree = None
-        for cand in ["Farfields\\farfield", r"Farfields\farfield (f=f0)", r"Farfields"]:
-            try:
-                if mws.TreeItemExists(cand):
-                    ff_tree = cand
-                    break
-            except Exception:
-                pass
-        if ff_tree is None:
-            # search subitems of Farfields
-            try:
-                sub = mws.GetFirstChildName(r"Farfields")
-                while sub:
-                    nm = str(sub)
-                    if "farfield" in nm.lower():
-                        ff_tree = r"Farfields\\" + nm
-                        break
-                    sub = mws.GetNextItemName(sub)
-            except Exception:
-                pass
-        if ff_tree:
-            vba = (
-                f'SelectTreeItem "{ff_tree}"\n'
-                f'With ASCIIExport\n .Reset\n .Filename "{ff_path.replace(chr(92), "/")}"\n .Export\nEnd With'
-            )
-            try:
-                mws.AddToHistory("Export farfield " + str(time.time()), vba)
-                try:
-                    mws.Rebuild()
-                except Exception:
-                    pass
-            except Exception:
-                try:
-                    mws.SelectTreeItem(ff_tree)
-                    ae = mws.ASCIIExport
-                    ae.Reset()
-                    ae.Filename(ff_path)
-                    ae.Export()
-                except Exception:
-                    pass
-            rows = parse_ascii_2col(ff_path)
-            # farfield ASCII lines are typically: theta phi AbsE ... (0..360 degrees)
-            for r in rows:
-                theta = r[0]
-                val = r[2] if len(r) >= 3 else r[1]
-                ff_pts.append({"theta": round(theta % 360, 2), "db": round(val, 3)})
-            ff_pts.sort(key=lambda x: x["theta"])
-    except Exception:
-        pass
-
-    metrics = {}
-    if s11_pts:
-        mn = min(s11_pts, key=lambda x: x["s11"])
-        metrics = {"minS11": mn["s11"], "minFreqGhz": mn["freq"], "points": len(s11_pts)}
-
-    return s11_pts, s22_pts, ff_pts[:720], metrics
+        dest = filename.replace('"', '""')
+        view = 'Plot1D.PlotView "magnitudedb"' if network else ""
+        code = f'''Sub Main
+  If SelectTreeItem("{tree}") Then
+    {view}
+    With ASCIIExport
+      .Reset
+      .FileName "{dest}"
+      .Execute
+    End With
+  End If
+End Sub'''
+        project.schematic.execute_vba_code(code)
+    return os.path.isfile(filename)
 
 
-def run_cst(body):
+def farfield_cut(filename):
+    # Only report a known dB far-field monitor. Never combine different phi
+    # cuts, polarization columns, or two excitation ports into one trace.
+    with open(filename, encoding="utf-8", errors="ignore") as src:
+        header = " ".join(src.readline() for _ in range(3)).lower()
+    if not ("theta" in header and "phi" in header and "dbi" in header):
+        return [], None
+    kind = (
+        "Directivity"
+        if "dir" in header
+        else "Realized gain"
+        if "realized" in header
+        else "Gain"
+        if "gain" in header
+        else "Field"
+    )
+    points = {}
+    for row in parse_ascii_2col(filename):
+        if len(row) < 3 or not all(math.isfinite(n) for n in row[:3]):
+            continue
+        theta, phi, magnitude = row[:3]
+        if abs(phi % 360 - 90) < 0.01:
+            angle = theta % 360
+        elif abs(phi % 360 - 270) < 0.01:
+            angle = (-theta) % 360
+        else:
+            continue
+        points[round(angle, 4)] = round(magnitude, 5)
+    return [{"theta": t, "db": points[t]} for t in sorted(points)], kind
+
+
+def run_cst(body, upload=None):
     global CST_PRJ
-    t0 = time.time()
-    conn = connect_cst()
-    method = conn["method"]
-    job_dir = os.path.join(JOBS_ROOT, "cst_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
-    os.makedirs(job_dir, exist_ok=True)
-    log = [f"[NOVAA CST Bridge] Method: {method}", f"[NOVAA CST Bridge] Job folder: {job_dir}"]
-
-    # Obtain or build project in CST on this PC
-    cst_local_path = None
-    mode = body.get("mode", "build")  # 'build' | 'existing'
-
-    if mode == "existing":
+    start = time.monotonic()
+    job_dir = new_job("cst")
+    log = []
+    existing = body.get("mode") == "existing" or upload is not None
+    path = os.path.join(job_dir, "novaa_project.cst")
+    if upload is not None:
+        shutil.move(upload, path)
+        log.append("Opened browser file as an isolated local job copy.")
+    elif existing:
         if body.get("cstUrl"):
-            url = str(body["cstUrl"])
-            fname = os.path.basename(url.split("?")[0]) or "project.cst"
-            if not fname.lower().endswith(".cst"):
-                fname += ".cst"
-            local_dl = os.path.join(job_dir, fname)
-            log.append(f"Downloading .cst from GitHub: {url}")
-            download_file(url, local_dl, body.get("ghToken"))
-            cst_local_path = local_dl
-            log.append(f"Downloaded {os.path.getsize(cst_local_path)/1024:.1f} KB")
-        elif body.get("cstLocalPath"):
-            cst_local_path = str(body["cstLocalPath"])
-            if not os.path.isfile(cst_local_path):
-                raise RuntimeError(f"File not found on PC running the bridge: {cst_local_path}")
+            url = urllib.parse.urlparse(str(body["cstUrl"]))
+            if url.scheme not in ("https", "http") or not url.path.lower().endswith(".cst"):
+                raise ValueError("Use a public https URL ending in .cst.")
+            with urllib.request.urlopen(url.geturl(), timeout=60) as response, open(path, "wb") as target:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    if target.tell() + len(chunk) > MAX_PROJECT_SIZE:
+                        raise ValueError("This download exceeds 256 MB. Choose a local project instead.")
+                    target.write(chunk)
         else:
-            raise RuntimeError("Provide cstUrl (GitHub file) or cstLocalPath for mode='existing'.")
-
-    s11_pts, s22_pts, ff_pts, metrics = [], [], [], {}
-    run_error = None
-    prj_save_path = os.path.join(job_dir, "novaa_cst_antenna.cst").replace("\\", "/")
-
+            original = str(body.get("cstLocalPath", "")).strip()
+            if (
+                not original.lower().endswith(".cst")
+                or not os.path.isfile(original)
+                or not os.path.isabs(original)
+            ):
+                raise ValueError("Provide the full path to a .cst project on this computer.")
+            shutil.copyfile(original, path)
+        log.append("Solving a copy, leaving the input project unchanged.")
+    if existing:
+        with open(path, "rb") as f:
+            data = f.read(180)
+            if not data or b"git-lfs." + b"github.com" in data or b"<!DOCTYPE html" in data:
+                raise ValueError(
+                    "The selected file is empty, a web page or an LFS pointer. Choose the actual .cst file."
+                )
+    cst_probe()
+    if CST_DE is not None:
+        project = CST_DE.open_project(path) if existing else CST_DE.new_mws()
+        CST_PRJ = project
+        model = getattr(project, "model3d", None) or getattr(project, "modeler", None)
+        if not model:
+            raise RuntimeError("CST returned no supported 3D modeler for this project.")
+        if not existing:
+            model.add_to_history("Novaa Antenna patch model", "\n".join(build_patch_vba(body)))
+            project.save(path)
+        log.append("CST Python interface: running the configured solver.")
+        if model.run_solver() is False:
+            raise RuntimeError("The CST solver was canceled or failed. Inspect its message window.")
+        project.save()
+    elif CST_APP is not None:
+        project = CST_APP.OpenFile(path) if existing else CST_APP.NewMWS()
+        CST_PRJ = project
+        if not existing:
+            project.AddToHistory("Novaa Antenna patch model", "\n".join(build_patch_vba(body)))
+            project.SaveAs(path, False)
+        log.append("CST COM: starting the time-domain solver.")
+        if com_object(project, "Solver").Start() is False:
+            raise RuntimeError("CST could not start its solver. Inspect the CST messages.")
+        project.Save()
+    else:
+        raise RuntimeError("Connect CST Studio first.")
+    log.append("Solver call returned. Reading new job data.")
+    sweeps = [[], []]
     try:
-        # Try COM or cst.interface first
-        if "COM" in method:
-            app = CST_APP if CST_APP is not None else connect_cst_com()
-            mws = app.OpenFile(cst_local_path) if (mode == "existing" and cst_local_path) else app.NewMWS()
-            CST_PRJ = mws
-            log.append("Opened CST Microwave Studio project.")
-            if mode == "build":
-                vba_lines = build_patch_vba(body)
-                # Split into manageable history steps so CST logs each cleanly
-                chunks = [vba_lines[i:i+18] for i in range(0, len(vba_lines), 18)]
-                for idx, ch in enumerate(chunks):
-                    mws.AddToHistory(f"NOVAA geometry & setup {idx+1}", "\n".join(ch))
-                mws.SaveAs(prj_save_path, False)
-                log.append(f"Built antenna geometry in CST (L={body.get('patchL')}mm, W={body.get('patchW')}mm, εr={body.get('er')}, h={body.get('hMm')}mm).")
-
-            log.append("Starting CST solver (Solver.Start)...")
-            solver = mws.Solver
-            solver.Start()
-            log.append("Solver finished! Extracting S-parameters and farfield results...")
-            s11_pts, s22_pts, ff_pts, metrics = extract_cst_results(mws, job_dir)
+        sweeps = cst_python_sweeps(path, log)
+    except Exception as exc:
+        log.append("CST results API unavailable: " + str(exc)[:180])
+    for i in range(2):
+        j = i + 1
+        if len(sweeps[i]) < 2:
             try:
-                mws.Save()
+                filename = os.path.join(job_dir, "S%d%d.txt" % (j, j))
+                if export_cst(project, rf"1D Results\S-Parameters\S{j},{j}", filename):
+                    sweeps[i] = exported_frequencies(filename, log)
+            except Exception as exc:
+                log.append("No S%d%d ASCII export: " % (j, j) + str(exc)[:160])
+    s11, s22 = sweeps
+    ff = []
+    quantity = None
+    port_label = None
+    freq = float(body.get("f0Ghz") or 0)
+    if 0 < freq <= 400:
+        for candidate in (rf"Farfields\farfield (f={freq:g}) [1]", rf"Farfields\farfield (f={freq:g})"):
+            try:
+                ff_path = os.path.join(job_dir, "monitor_" + secrets.token_hex(4) + ".txt")
+                if export_cst(project, candidate, ff_path, False):
+                    ff, quantity = farfield_cut(ff_path)
+                    if len(ff) > 1:
+                        port_label = "Port 1" if "[1]" in candidate else "Monitor"
+                        log.append("Cut from " + candidate)
+                        break
             except Exception:
-                pass
-
-        elif "cst.interface" in method or "Python Library" in method:
-            de = CST_DE if CST_DE is not None else connect_cst_interface()
-            if mode == "existing" and cst_local_path:
-                prj = de.open_project(cst_local_path)
-            else:
-                prj = de.new_mws()
-            CST_PRJ = prj
-            log.append("Connected CST Microwave Studio modeler via cst.interface.")
-            if mode == "build":
-                vba_lines = build_patch_vba(body)
-                chunks = [vba_lines[i:i+18] for i in range(0, len(vba_lines), 18)]
-                for idx, ch in enumerate(chunks):
-                    prj.modeler.add_to_history(f"NOVAA setup {idx+1}", "\n".join(ch))
-                prj.save(prj_save_path)
-                log.append("Built antenna geometry via modeler history.")
-            log.append("Running CST solver (modeler.run_solver())...")
-            prj.modeler.run_solver()
-            log.append("Solver finished! Reading result files...")
-            # Try reading via VBA macro inside modeler to export ASCII
-            s11_out = os.path.join(job_dir, "cst_s11.txt").replace("\\", "/")
-            vba_exp = (
-                f'OpenFile "{(prj_save_path)}"' if mode != "existing" else ""
-            )
-            macro_vba = (
-                'SelectTreeItem "1D Results\\S-Parameters\\S1,1"\n'
-                'With Plot1D\n .Plotview "magnitudedb"\nEnd With\n'
-                f'With ASCIIExport\n .Reset\n .FileName "{s11_out}"\n .Execute\nEnd With'
-            )
-            try:
-                prj.modeler.add_to_history("export_s11_novaa", macro_vba)
-            except Exception:
-                pass
-            # Use cst.results to read S-parameters directly (standard library of CST!)
-            try:
-                find_cst_python_lib_dirs()
-                import cst.results  # type: ignore
-                mod_path = prj.get_project_path("Project") if hasattr(prj, "get_project_path") else os.path.join(job_dir, "novaa_cst_antenna.cst").replace(".cst", "") + ".cst"
-                rf = cst.results.ProjectFile(prj_save_path if mode == "build" else (cst_local_path or prj_save_path), allow_interactive=True)
-                r3d = rf.get_3d()
-                item = r3d.get_result_item("1D Results\\S-Parameters\\S1,1")
-                xs = list(item.get_xdata())
-                ys = list(item.get_ydata())
-                for x, y in zip(xs, ys):
-                    s11_pts.append({"freq": round(float(x), 5), "s11": round(float(y), 3)})
-            except Exception as e_res:
-                log.append(f"cst.results read note: {str(e_res)[:160]}")
-                rows = parse_ascii_2col(s11_out)
-                for r in rows:
-                    s11_pts.append({"freq": round(r[0], 5), "s11": round(r[1], 3)})
-        else:
-            # MATLAB actxserver('CSTStudio.application') fallback path
-            pass
-    except Exception as e:
-        run_error = str(e)
-
-    # If primary route failed and MATLAB is available, run CST through MATLAB's actxserver COM interface!
-    if (not s11_pts and run_error) and find_matlab_exe():
-        log.append("Trying MATLAB -> CST COM bridge (actxserver('CSTStudio.application'))...")
-        s11_file = os.path.join(job_dir, "matlab_cst_s11.csv").replace("\\", "/")
-        m_code = build_matlab_cst_script(mode, cst_local_path, body, s11_file)
-        r = run_matlab(m_code, timeout_sec=int(body.get("timeoutSec") or 900))
-        log.append("MATLAB CST output:\n" + r["output"][-2000:])
-        if os.path.isfile(s11_file):
-            with open(s11_file) as fh:
-                for ln in fh:
-                    p = ln.strip().split(",")
-                    if len(p) >= 2:
-                        try:
-                            s11_pts.append({"freq": round(float(p[0]), 5), "s11": round(float(p[1]), 3)})
-                        except ValueError:
-                            pass
-            if s11_pts:
-                mn = min(s11_pts, key=lambda x: x["s11"])
-                metrics = {"minS11": mn["s11"], "minFreqGhz": mn["freq"], "points": len(s11_pts)}
-                run_error = None
-
-    duration = round(time.time() - t0, 2)
-    if run_error and not s11_pts:
-        return {
-            "ok": False, "real": True, "method": method, "log": log,
-            "error": f"CST run error: {run_error}", "durationSec": duration, "jobDir": job_dir,
-        }
-
+                continue
+    if not ff:
+        log.append("No matching dB far-field cut (phi = 90 degrees). Check the project monitors in CST.")
+    if len(s11) < 2 and len(ff) < 2:
+        raise RuntimeError(
+            "No S11 sweep or matching far-field trace was returned. Check solver messages, port 1 and available monitors in CST. Local job: "
+            + job_dir
+        )
+    metrics = {}
+    if s11:
+        low = min(s11, key=lambda p: p["s11"])
+        metrics = {"minS11": low["s11"], "minFreqGhz": low["freq"]}
     return {
-        "ok": True, "real": True, "method": method, "log": log,
-        "s11": s11_pts, "s22": s22_pts, "farfield": ff_pts,
-        "metrics": metrics, "durationSec": duration, "jobDir": job_dir,
-        "cstFile": prj_save_path if mode == "build" else cst_local_path,
-        "summary": f"CST Studio Suite completed in {duration}s. {len(s11_pts)} S11 points, {len(ff_pts)} farfield samples. Min S11 = {metrics.get('minS11', 'n/a')} dB at {metrics.get('minFreqGhz', 'n/a')} GHz.",
+        "ok": True,
+        "real": True,
+        "durationSec": round(time.monotonic() - start, 2),
+        "jobDir": job_dir,
+        "jobId": os.path.basename(job_dir),
+        "cstFile": path,
+        "log": log,
+        "s11": s11,
+        "s22": s22,
+        "farfield": ff,
+        "metrics": metrics,
+        "frequency": freq or None,
+        "quantity": quantity,
+        "port": port_label,
+        "summary": (
+            "Project copy"
+            if existing
+            else ("Cross patch" if body.get("shape") == "cross" else "Patch element")
+        )
+        + f" · {len(s11)} S11 samples · {len(s22)} S22 samples · {len(ff)} far-field samples",
     }
 
 
-def build_matlab_cst_script(mode, cst_local_path, body, s11_file):
-    lines = [
-        "cst_app = actxserver('CSTStudio.application');",
-        "try, cst_app.invoke('setVisible', true); catch, end",
-    ]
-    if mode == "existing" and cst_local_path:
-        cp = cst_local_path.replace("\\", "/")
-        lines.append(f"mws = cst_app.invoke('OpenFile', '{cp}');")
-    else:
-        f0 = float(body.get("f0Ghz", 4.8))
-        vba = build_patch_vba(body)
-        lines.append("mws = cst_app.invoke('NewMWS');")
-        chunks = [vba[i:i+16] for i in range(0, len(vba), 16)]
-        for idx, ch in enumerate(chunks):
-            vba_str = "\n".join(ch).replace("'", "''")
-            lines.append(f"mws.invoke('AddToHistory', 'novaa_step_{idx+1}', '{vba_str}');")
-        lines.append(f"f0 = {f0};")
-        lines.append(f"solver = mws.invoke('Solver');")
-        lines.append("solver.invoke('Start');")
-    if mode == "existing":
-        lines.append("solver = mws.invoke('Solver');")
-        lines.append("solver.invoke('Start');")
-    lines += [
-        "r = mws.invoke('Result1D', '1D Results\\S-Parameters\\S1,1');",
-        "tmpf = [tempname '.txt'];",
-        "r.invoke('Save', tmpf);",
-        f"fmat = fopen('{s11_file}', 'w');",
-        "raw = fileread(tmpf);",
-        "linesc = regexp(raw, '\\r?\\n', 'split');",
-        "for kk = 1:numel(linesc)",
-        "  st = strtrim(linesc{kk});",
-        "  if isempty(st) || st(1) == '#' || st(1) == '\"', continue; end",
-        "  nums = str2num(st); %#ok<ST2NM>",
-        "  if numel(nums) >= 2, fprintf(fmat, '%.6f,%.4f\\n', nums(1), nums(2)); end",
-        "end",
-        "fclose(fmat);",
-        "disp('CST_VIA_MATLAB_DONE_OK');",
-    ]
-    return "\n".join(lines)
+# ---------------------------------------------------------------------------
+# Pairing helpers
+# ---------------------------------------------------------------------------
+def refresh_pairing_code():
+    global PAIRING_CODE, PAIRED_ORIGIN
+    with PAIR_LOCK:
+        PAIRING_CODE = secrets.token_urlsafe(12)
+        PAIRED_ORIGIN = None
+        RECENT_JOBS.clear()
+        print("\n Pairing code: " + PAIRING_CODE, flush=True)
 
 
-# ---------------------------------------------------------------------------
-# HTTP server with full CORS + Chrome Private Network Access support
-# ---------------------------------------------------------------------------
+def allowed_origin(origin):
+    try:
+        parsed = urllib.parse.urlparse(origin)
+        return bool(
+            parsed.hostname
+            and not parsed.username
+            and not parsed.password
+            and not parsed.path
+            and (
+                parsed.scheme == "https"
+                or (parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1"))
+            )
+        )
+    except ValueError:
+        return False
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
-        sys.stdout.write("[bridge] " + (fmt % args) + "\n")
-        sys.stdout.flush()
+        # Never log headers, paths on disk, scripts or pairing credentials.
+        pass
 
-    def _cors(self, code=200, payload=None):
-        data = json.dumps(payload if payload is not None else {}, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
+    def respond(self, status=200, data=None):
+        out = json.dumps(data if data is not None else {}, ensure_ascii=False, allow_nan=False).encode(
+            "utf-8"
+        )
+        self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "*")
-        self.send_header("Access-Control-Allow-Private-Network", "true")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(out)))
+        origin = self.headers.get("Origin", "")
+        if allowed_origin(origin) and (PAIRED_ORIGIN is None or origin == PAIRED_ORIGIN):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header(
+                "Access-Control-Allow-Headers", "Content-Type, X-Novaa-Pair, X-Novaa-Frequency"
+            )
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Vary", "Origin")
+        self.send_header("Cache-Control", "no-store, private, max-age=0")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(out)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def local_host(self):
+        return self.headers.get("Host", "").lower() in {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
 
     def do_OPTIONS(self):
-        self._cors(200, {"ok": True})
+        self.respond(200 if self.local_host() else 403)
+
+    def authenticated(self):
+        global PAIRED_ORIGIN
+        token = self.headers.get("X-Novaa-Pair", "")
+        origin = self.headers.get("Origin", "")
+        with PAIR_LOCK:
+            ok = (
+                self.local_host()
+                and secrets.compare_digest(token.encode(), PAIRING_CODE.encode())
+                and (not origin or allowed_origin(origin))
+                and (not PAIRED_ORIGIN or origin == PAIRED_ORIGIN)
+            )
+            if ok and origin:
+                PAIRED_ORIGIN = origin
+        if not ok:
+            self.respond(401, {"ok": False, "error": "Pair with the code from the bridge terminal."})
+        return ok
 
     def do_GET(self):
+        if not self.authenticated():
+            return
+        route = urllib.parse.urlparse(self.path).path
+        if route not in ("/", "/health", "/status"):
+            self.respond(404, {"ok": False, "error": "Unknown endpoint."})
+            return
         try:
-            path = self.path.split("?")[0]
-            if path in ("/health", "/", "/status"):
-                mi = matlab_info()
-                ci = find_cst_install_info()
-                self._cors(200, {
-                    "ok": True, "realBridge": True, "bridgeVersion": BRIDGE_VERSION,
-                    "hostname": socket.gethostname(), "platform": platform.platform(),
-                    "matlab": {
-                        "installed": mi["installed"], "version": mi["version"],
-                        "engineApiAvailable": mi["engineApiAvailable"], "exe": mi["exe"],
-                    },
-                    "cst": ci,
-                    "jobsDir": JOBS_ROOT,
-                })
-            else:
-                self._cors(404, {"error": "Unknown endpoint"})
-        except Exception as e:
-            self._cors(500, {"error": str(e), "trace": traceback.format_exc()[-1000:]})
+            found = discover()
+            for key, app in APPLICATIONS.items():
+                status = app.status(route == "/status")
+                found[key].update(status)
+                found[key]["installed"] = bool(status["connected"] or found[key]["installed"])
+            self.respond(
+                200,
+                {
+                    "ok": True,
+                    "realBridge": True,
+                    "bridgeVersion": BRIDGE_VERSION,
+                    "hostname": socket.gethostname(),
+                    "platform": platform.system(),
+                    **found,
+                },
+            )
+        except Exception as exc:
+            self.respond(500, {"ok": False, "error": str(exc)[:500]})
+
+    def receive_project(self, length):
+        if length <= 0 or length > MAX_PROJECT_SIZE:
+            raise ValueError("Choose a nonempty .cst file up to 256 MB, or use a path on this computer.")
+        if self.headers.get_content_type() != "application/octet-stream":
+            raise ValueError("Expected a CST project file.")
+        freq = float(self.headers.get("X-Novaa-Frequency", "0"))
+        if not math.isfinite(freq) or freq < 0 or freq > 400:
+            raise ValueError("Check the monitor frequency.")
+        # A fresh temporary file per request. The browser never controls its destination name.
+        with tempfile.TemporaryDirectory(dir=JOBS_ROOT) as folder:
+            uploaded = os.path.join(folder, "source.cst")
+            with open(uploaded, "wb") as dst:
+                while length:
+                    block = self.rfile.read(min(1024 * 1024, length))
+                    if not block:
+                        raise ValueError("File transfer ended early. Please retry.")
+                    dst.write(block)
+                    length -= len(block)
+            return APPLICATIONS["cst"].run(run_cst, {"mode": "existing", "f0Ghz": freq}, uploaded)
+
+    def dispatch(self, route, body):
+        if route == "/disconnect":
+            if any(app.guard.locked() for app in APPLICATIONS.values()):
+                raise Busy("A job is still running.")
+            for app in APPLICATIONS.values():
+                app.info = None
+                app.error = None
+            refresh_pairing_code()
+            return {"ok": True}
+        if route in ("/matlab/connect", "/cst/connect"):
+            return APPLICATIONS[route.split("/")[1]].connect()
+        if route == "/matlab/run":
+            return APPLICATIONS["matlab"].run(
+                run_matlab,
+                str(body.get("code") or ""),
+                int(body.get("timeoutSec") or 480),
+                body.get("workDir"),
+            )
+        if route == "/cst/run":
+            if body.get("mode") not in ("existing", "build"):
+                raise ValueError("Choose a project or construct a patch model.")
+            return APPLICATIONS["cst"].run(run_cst, body)
+        raise ValueError("Unknown desktop operation.")
 
     def do_POST(self):
-        path = self.path.split("?")[0]
+        if not self.authenticated():
+            return
         try:
-            length = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(length) if length > 0 else b"{}"
-            body = json.loads(raw.decode("utf-8")) if raw else {}
-
-            if path == "/matlab/connect":
-                res = connect_matlab()
-                self._cors(200, res)
-            elif path == "/matlab/run":
-                code = str(body.get("code") or "")
-                if not code.strip():
-                    self._cors(400, {"error": "Empty MATLAB code"})
-                    return
-                res = run_matlab(code, timeout_sec=int(body.get("timeoutSec") or 240))
-                self._cors(200, res)
-            elif path == "/cst/connect":
-                res = connect_cst()
-                self._cors(200, res)
-            elif path == "/cst/run":
-                res = run_cst(body)
-                self._cors(200, res)
+            route = urllib.parse.urlparse(self.path).path
+            length = int(self.headers.get("Content-Length", "0"))
+            if route == "/cst/project":
+                reply = self.receive_project(length)
             else:
-                self._cors(404, {"error": f"Unknown POST endpoint {path}"})
+                if length < 0 or length > MAX_JSON_SIZE:
+                    raise ValueError("Request is too large. The JSON limit is 4 MB.")
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError("Expected a JSON request.")
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                if not isinstance(body, dict):
+                    raise ValueError("Expected a JSON object.")
+                reply = self.dispatch(route, body)
+            self.respond(200, reply)
+        except Busy as exc:
+            self.respond(409, {"ok": False, "error": str(exc)})
         except subprocess.TimeoutExpired:
-            self._cors(200, {"ok": False, "real": True, "error": "Execution timed out on bridge PC.", "output": ""})
-        except Exception as e:
-            self._cors(200, {"ok": False, "real": True, "error": str(e), "trace": traceback.format_exc()[-1200:]})
+            self.respond(
+                504,
+                {
+                    "ok": False,
+                    "error": "The application timed out. Review the local job before trying again.",
+                },
+            )
+        except Exception as exc:
+            self.respond(
+                422,
+                {"ok": False, "error": str(exc)[-1200:] or "Application error. Check the desktop session."},
+            )
 
 
 def main():
+    import argparse
+
     global PORT
+    parser = argparse.ArgumentParser(description="Novaa Antenna direct solver link")
+    parser.add_argument("--port", type=int, default=PORT)
     if "--selftest" in sys.argv:
-        mi = matlab_info()
-        ci = find_cst_install_info()
-        report = {
-            "bridgeVersion": BRIDGE_VERSION,
-            "matlab": mi,
-            "cst": ci,
-            "verdict": {
-                "matlabReady": bool(mi.get("installed")),
-                "cstReady": bool(ci.get("installed")),
-            },
-        }
-        print(json.dumps(report, indent=2, ensure_ascii=False))
-        print("SELFTEST_DONE: run 'python novaa_bridge.py' to start the bridge server." if (mi.get("installed") or ci.get("installed")) else "SELFTEST_DONE: MATLAB/CST not detected on this PC yet - install them or set PATH/MATLAB_ROOT, then re-run.")
+        print(json.dumps({"bridgeVersion": BRIDGE_VERSION, "devices": discover()}, indent=2, ensure_ascii=False))
+        print("SELFTEST_DONE: run 'python novaa_bridge.py' to start the bridge server.")
         return
-    if "--port" in sys.argv:
+    PORT = parser.parse_args().port
+    with http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
+        PORT = server.server_port
+        print("\n Novaa Antenna | Option A - direct desktop link " + BRIDGE_VERSION)
+        print(" Address: http://127.0.0.1:%d" % PORT)
+        print(" Pairing code: " + PAIRING_CODE, flush=True)
+        print(" In Novaa Antenna Studio choose Connect solvers. Only pair with your trusted site.")
+        print(" The paired site can run scripts on this computer. Never share this code.")
+        print(" Jobs folder: " + JOBS_ROOT)
+        for key, value in discover().items():
+            print(
+                " "
+                + key.upper()
+                + ": "
+                + (
+                    "installation detected"
+                    if value["installed"]
+                    else "not detected - check PATH or application setup"
+                )
+            )
+        print(" Keep this terminal open. Press Ctrl+C to stop.\n", flush=True)
         try:
-            PORT = int(sys.argv[sys.argv.index("--port") + 1])
-        except Exception:
-            pass
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print("=" * 68)
-    print(" NOVAA MATLAB + CST Studio Bridge Agent  (v%s)" % BRIDGE_VERSION)
-    print(" Running at: http://127.0.0.1:%d" % PORT)
-    print(" Jobs folder: %s" % JOBS_ROOT)
-    mi = matlab_info()
-    ci = find_cst_install_info()
-    print(" MATLAB found: %s (%s)" % (mi["installed"], mi["exe"] or "not found — set PATH or MATLAB_ROOT"))
-    print(" CST detected: %s (COM=%s, cst.interface=%s)" % (ci["installed"], ci["comAvailable"], ci["cstInterfaceAvailable"]))
-    print(" Keep this window open while using NOVAA on the website. Ctrl+C to stop.")
-    print("=" * 68, flush=True)
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopping NOVAA bridge...")
-        srv.shutdown()
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("Stopping desktop link.")
+        finally:
+            for app in APPLICATIONS.values():
+                app.worker.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":
