@@ -3,6 +3,9 @@
 **Aneean AI Lab — AI-Powered Antenna Design Studio**
 Clubbed dual-model AI (**GLM-5.3 Flash** by Zhipu + **Kimi K3** by Moonshot) fused via a Mixture-of-Agents engine, paired with CST/MATLAB-style figures, MATLAB Engine integration, Anaconda Python export and GitHub sync.
 
+## 🌐 Live Site (permanent)
+**https://jackreacher007316.github.io/aneean-antenna-ai/** — auto-deploys from `main` via GitHub Actions (`.github/workflows/pages.yml`) in static mode: the same physics/AI libraries run in your browser (`src/lib/staticApi.ts` answers `/api/*`), saved projects live in localStorage, and GLM/Kimi/GitHub calls go directly from the browser with your own keys. The full server build (`npm run build` without the env flag) additionally supports PostgreSQL persistence.
+
 ## Features
 - **Dual-Model Club (MoA Fusion)**: GLM-5.3 Flash handles fast RF physics & MATLAB/CST math; Kimi K3 handles deep reasoning + **native vision analysis of uploaded antenna photos**. Both run in parallel and a Fusion Lead merges their answers into one expert response.
 - **File Analyzer**: Upload JPG/PNG photos, screenshots, CST, PDF, STEP, S1P, MAT files → extracted dimensions & substrate table, radiation metrics, S11, farfield directivity (Phi=90 and Phi=0), S-parameters, 3D pattern map, Smith chart and improvement suggestions.
