@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type { Tool, WorkspaceUpload } from "@/app/page";
 import Image from "next/image";
-import { DEFAULT_DESIGN, type Design, type Results } from "@/lib/studio";
+import type { Design, Results } from "@/lib/studio";
 import { responseCsv } from "@/lib/exports";
 import { simulateDesign } from "@/lib/antenna";
 import AnalyzerReport, { type Report } from "./AnalyzerReport";
@@ -124,7 +124,7 @@ export function Analyzer({ input, design, onAsk, onWorkspace, onDesign, onTool, 
   const trySample = () =>
     importFiles(
       [
-        new File([responseCsv(simulateDesign(DEFAULT_DESIGN))], "sample-patch-array.csv", {
+        new File([responseCsv(simulateDesign(design))], "sample-patch-array.csv", {
           type: "text/csv",
         }),
       ],

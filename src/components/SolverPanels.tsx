@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ChevronUp,
   Box,
@@ -236,7 +236,15 @@ type CSTProps = BaseProps & {
 export function CSTPanel({ desktop, open, design, result, source, setSource, plot }: CSTProps) {
   const device = desktop.devices.cst;
   const running = device.phase === "running";
-  const [params, setParams] = useState(reference);
+  const [params, setParams] = useState(() => studioPatch(design, result));
+  const prevFreq = useRef(design.frequencyGhz);
+  // Follow the Studio frequency until the user edits the CST center frequency manually.
+  useEffect(() => {
+    if (design.frequencyGhz === prevFreq.current) return;
+    const prev = prevFreq.current;
+    prevFreq.current = design.frequencyGhz;
+    setParams((p) => (p.f0Ghz === prev ? { ...p, f0Ghz: design.frequencyGhz } : p));
+  }, [design.frequencyGhz]);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const monitor = design.frequencyGhz;
