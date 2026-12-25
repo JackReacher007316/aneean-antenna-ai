@@ -8,10 +8,9 @@ import {
   Radio, Upload, FileText, Image as ImageIcon, FileCode, Brain, Zap, Activity, BarChart3,
   Download, Play, Terminal, Sparkles, FolderOpen, CheckCircle2,
   Antenna, Waves, TrendingUp, Bot, Send, RefreshCw, Save,
-  FileUp, Eye, Code2, GitBranch, KeyRound, Cpu
+  FileUp, Eye, Code2, KeyRound, Cpu
 } from "lucide-react";
 import ModelClubPanel from "@/components/ModelClubPanel";
-import GitHubPanel from "@/components/GitHubPanel";
 import { ModelKeyConfig, DEFAULT_KEY_CONFIG, loadSessionKeys, resizeImageForVision } from "@/lib/clientTypes";
 import { PolarPattern, SmithChart, StatCard } from "@/components/charts";
 import AnalyzerReport from "@/components/AnalyzerReport";
@@ -21,7 +20,7 @@ import { DualModelsPanel } from "@/components/DualModelsPanel";
 import type { ModelMode } from "@/lib/models";
 
 // ---------- Types ----------
-type Tab = "studio" | "analyzer" | "designer" | "models" | "matlab" | "anaconda" | "ai" | "projects" | "github";
+type Tab = "studio" | "analyzer" | "designer" | "models" | "matlab" | "anaconda" | "ai" | "projects";
 interface DesignResult {
   patch: { W: number; L: number; eEff: number; Leff: number; dL: number; lambda0: number; lambdaG: number };
   gain: number; efficiency: number; s11: number; vswr: number; bandwidthGhz: number; beamwidth: number;
@@ -98,10 +97,9 @@ export default function Home() {
   // Projects
   const [projects, setProjects] = useState<any[]>([]);
 
-  // Zip (Option B) studio state: dual-model mode, MATLAB seed script, GitHub sync payload
+  // Zip studio state: dual-model mode + MATLAB seed script
   const [modelMode, setModelMode] = useState<ModelMode>("club");
   const [seedScript, setSeedScript] = useState("");
-  const [optionBSync, setOptionBSync] = useState<any>(null);
 
   const sub = SUBSTRATES.find(s => s.name === substrate) || SUBSTRATES[0];
 
@@ -252,7 +250,6 @@ export default function Home() {
     { id: "designer", label: "Antenna Designer", icon: Antenna, badge: "Create New" },
     { id: "models", label: "Dual Models", icon: Cpu, badge: "GLM + Kimi K3" },
     { id: "ai", label: "AI Model Club", icon: Brain, badge: "GLM + Kimi K3" },
-    { id: "github", label: "GitHub Sync", icon: GitBranch, badge: "Push to GitHub" },
     { id: "matlab", label: "MATLAB Link", icon: Code2, badge: matlabConnected ? "Connected" : "Offline" },
     { id: "anaconda", label: "Anaconda Env", icon: Terminal, badge: "Python 3.11" },
     { id: "projects", label: "Projects", icon: FolderOpen, badge: `${projects.length} saved` },
@@ -289,7 +286,6 @@ export default function Home() {
             <span className="hidden items-center gap-2 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300 xl:flex"><span className="h-2 w-2 rounded-full bg-emerald-400 pulse-dot" /> AI Model Online</span>
             <span className="hidden whitespace-nowrap rounded-full border border-[#1e2d4a] bg-[#0b1220] px-3 py-1.5 text-xs text-slate-300 xl:inline-flex">Accuracy 94.2%</span>
             <span className="hidden whitespace-nowrap rounded-full border border-[#1e2d4a] bg-[#0b1220] px-3 py-1.5 text-xs text-slate-300 xl:inline-flex">12,400 Simulations</span>
-            <button onClick={() => setTab("github")} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-bold text-white hover:border-cyan-400"><GitBranch className="h-4 w-4 text-cyan-300" /> Connect GitHub</button>
             <button onClick={() => setTab("designer")} className="shrink-0 whitespace-nowrap rounded-full bg-cyan-400 px-4 py-2 text-sm font-bold text-[#060a14] hover:bg-cyan-300">+ New Antenna</button>
           </div>
         </div>
@@ -367,15 +363,13 @@ export default function Home() {
       {/* ===== MAIN WORKSPACE ===== */}
       <main className="mx-auto max-w-[1440px] px-4 pb-16 lg:px-8">
 
-        {/* ---------- MAIN STUDIO: GITHUB OPTION B + MATLAB + CST DIRECT (from zip) ---------- */}
+        {/* ---------- MAIN STUDIO: MATLAB + CST DIRECT (from zip) ---------- */}
         {tab === "studio" && (
           <OptionBMainStudio
             seedScript={seedScript}
             onConsumeSeed={() => setSeedScript("")}
             analysis={analysis}
             designResult={designResult}
-            syncedData={optionBSync}
-            onSynced={setOptionBSync}
           />
         )}
 
@@ -911,11 +905,6 @@ export default function Home() {
           </div>
         )}
 
-        {/* ---------- GITHUB SYNC ---------- */}
-        {tab === "github" && (
-          <GitHubPanel files={files} currentFileName={files[0]?.name} />
-        )}
-
         {/* ---------- PROJECTS ---------- */}
         {tab === "projects" && (
           <div className="fade-up space-y-4">
@@ -960,7 +949,7 @@ export default function Home() {
             <p className="mt-2 text-xs leading-relaxed text-slate-500">Professional RF design studio with trained AI vision model, CST file analysis, MATLAB & Anaconda integration.</p>
           </div>
           <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">Platform</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400">
-            {([["Main Studio", "studio"], ["File Analyzer", "analyzer"], ["Antenna Designer", "designer"], ["Dual Models", "models"], ["AI Model Club", "ai"], ["GitHub Sync", "github"], ["Projects", "projects"]] as const).map(([label, id]) => (
+            {([["Main Studio", "studio"], ["File Analyzer", "analyzer"], ["Antenna Designer", "designer"], ["Dual Models", "models"], ["AI Model Club", "ai"], ["Projects", "projects"]] as const).map(([label, id]) => (
               <li key={id}><button onClick={() => setTab(id)} className="text-left text-slate-400 transition hover:text-cyan-300">{label}</button></li>
             ))}</ul></div>
           <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">Integrations</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400">
