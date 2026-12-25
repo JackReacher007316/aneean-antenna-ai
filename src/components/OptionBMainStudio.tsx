@@ -255,6 +255,18 @@ export function OptionBMainStudio({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    // Keep quietly re-checking until THIS visitor's own-PC bridge comes online,
+    // so their MATLAB/CST connect by themselves a few seconds after they start
+    // the bridge - no page refresh, no button clicking needed.
+    if (bridgeHealth?.realBridge) return;
+    const id = setInterval(() => {
+      void (async () => { await Promise.resolve(); await checkBridge(true); })();
+    }, 6000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridgeHealth, bridgeUrl]);
+
   const connectMATLAB = async () => {
     setMatlabState("connecting");
     try {
@@ -639,7 +651,7 @@ export function OptionBMainStudio({
               <PlugZap className="h-5 w-5 text-cyan-300" /> Direct MATLAB & CST Bridge to Your Computer (Real Software, Real Results)
             </h3>
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-slate-400">
-              MATLAB and CST Studio Suite are desktop programs on your PC — they are not on a cloud web server. Running our lightweight bridge on your PC lets this website talk <b className="text-slate-200">directly</b> to your installed MATLAB and CST Studio at <code className="text-cyan-300">127.0.0.1</code> and display their genuine output images.
+              <b className="text-slate-200">Works on every visitor&apos;s own PC.</b> MATLAB and CST Studio Suite are desktop programs — they never run on our cloud server. Whoever opens this website downloads the small bridge below, runs it on <i>their own computer</i>, and this page then talks <b className="text-slate-200">directly</b> to <b className="text-slate-200">that PC&apos;s real MATLAB / CST</b> at <code className="text-cyan-300">127.0.0.1</code>. Every user gets results from their own installed software, and the graphs shown are the genuine figure images MATLAB itself exported — the same graphs you get inside MATLAB.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -648,7 +660,13 @@ export function OptionBMainStudio({
               {bridgeChecking ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />} Check Bridge
             </button>
             <a href="bridge/aneean_bridge.py" download="aneean_bridge.py" className="flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-black text-[#060a14] hover:bg-slate-200">
-              <Download className="h-3.5 w-3.5" /> Download Bridge
+              <Download className="h-3.5 w-3.5" /> Download Bridge (.py)
+            </a>
+            <a href="bridge/start_bridge.bat" download="start_bridge.bat" className="flex items-center gap-2 rounded-xl border border-[#1e2d4a] bg-[#0a1120] px-4 py-2 text-xs font-black text-cyan-200 hover:bg-[#0e1830]">
+              <Download className="h-3.5 w-3.5" /> Windows 1-Click Launcher (.bat)
+            </a>
+            <a href="bridge/start_bridge.sh" download="start_bridge.sh" className="flex items-center gap-2 rounded-xl border border-[#1e2d4a] bg-[#0a1120] px-4 py-2 text-xs font-black text-cyan-200 hover:bg-[#0e1830]">
+              <Download className="h-3.5 w-3.5" /> Mac/Linux Launcher (.sh)
             </a>
           </div>
         </div>
@@ -658,8 +676,8 @@ export function OptionBMainStudio({
             <p className="font-bold">Bridge is not running yet on your PC — here is the 30-second setup:</p>
             <ol className="mt-1.5 list-decimal space-y-1 pl-5">
               <li>Click <b>Download Bridge</b> above to save <code>aneean_bridge.py</code> on your PC (the PC with MATLAB & CST installed).</li>
-              <li>Open Terminal / Command Prompt in that Downloads folder and run: <code className="rounded bg-black/40 px-2 py-0.5 text-cyan-300 select-all">python aneean_bridge.py --selftest</code> first to verify MATLAB/CST detection, then run: <code className="rounded bg-black/40 px-2 py-0.5 text-cyan-300 select-all">python aneean_bridge.py</code> and keep that window open.</li>
-              <li>Click <b>Check Bridge</b> above — MATLAB and CST will turn green (real hardware/software detection, no fakes).</li>
+              <li><b>Easiest:</b> also download the <b>Windows 1-Click Launcher (.bat)</b> (or Mac/Linux .sh) into the <b>same folder</b> and <b>double-click</b> it — it finds Python, auto-downloads the bridge if missing, verifies MATLAB/CST detection, and starts the bridge. Manual way: in Terminal/Command Prompt run <code className="rounded bg-black/40 px-2 py-0.5 text-cyan-300 select-all">python aneean_bridge.py --selftest</code> to verify first, then <code className="rounded bg-black/40 px-2 py-0.5 text-cyan-300 select-all">python aneean_bridge.py</code>. Keep that window open.</li>
+              <li>This page <b>auto-detects your bridge within a few seconds</b> — MATLAB and CST turn green by themselves (or click <b>Check Bridge</b>). Real detection on your PC, no fakes.</li>
             </ol>
             {bridgeErr.startsWith("No bridge") && <p className="mt-1 text-[11px] text-amber-300/80">{bridgeErr}</p>}
           </div>
