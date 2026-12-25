@@ -387,7 +387,7 @@ export function OptionBMainStudio({
             {matlabState === "on" ? (
               <p><b className="text-white">LIVE:</b> {matlabMethod} • Version <b>{matlabVer}</b></p>
             ) : (
-              <p>Runs on <b>your PC&apos;s real MATLAB</b> (Antenna Toolbox MoM solver if installed, or .m scripts pulled from GitHub). Returns genuine MATLAB figure images.</p>
+              <p>Runs on <b>your PC&apos;s real MATLAB</b> (Antenna Toolbox MoM solver if installed, or your own .m scripts). Returns genuine MATLAB figure images.</p>
             )}
           </div>
 
