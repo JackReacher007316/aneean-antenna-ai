@@ -5,8 +5,8 @@ cd "$(dirname "$0")" || exit 1
 
 if [ ! -f novaa_bridge.py ]; then
   echo "Bridge file not found - downloading it from the Ram Antenna website..."
-  curl -fsSL "https://jackreacher007316.github.io/aneean-antenna-ai/bridge/novaa_bridge.py" -o novaa_bridge.py \
-    || wget -q "https://jackreacher007316.github.io/aneean-antenna-ai/bridge/novaa_bridge.py" -O novaa_bridge.py
+  curl -fsSL "https://jackreacher007316.github.io/ram-antenna/bridge/novaa_bridge.py" -o novaa_bridge.py \
+    || wget -q "https://jackreacher007316.github.io/ram-antenna/bridge/novaa_bridge.py" -O novaa_bridge.py
 fi
 
 PY=""
