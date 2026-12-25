@@ -6,7 +6,7 @@ import { buildAntennaToolboxScript } from "./bridgeClient";
 // It produces real S11, phase and gain, or stops with a toolbox error.
 const SAMPLE_MATLAB = buildAntennaToolboxScript(4.8, 2.2, 1.5, 20.2, 24.7, 0.0007);
 
-const CST_MACRO = String.raw`' Novaa Antenna — CST Microwave Studio VBA Macro (.bas)
+const CST_MACRO = String.raw`' Ram Antenna — CST Microwave Studio VBA Macro (.bas)
 ' Build cross-shaped dual-polarized microstrip patch in CST Studio Suite
 ' Ground/PCB: 90x90 mm | Cross span: 68x68 mm | Substrate F4BME220 er=2.2 tand=0.0007 h=1.5mm
 ' Copper 0.035 mm, two 50-ohm lumped ports, sweep 4.3-5.3 GHz, time-domain solver
@@ -34,7 +34,7 @@ Sub Main
 
     With Material
         .Reset
-        .Name "Novaa Antenna_Cu"
+        .Name "Ram Antenna_Cu"
         .Type "Lossy metal"
         .Kappa "5.8e7"
         .Mue "1"
@@ -46,7 +46,7 @@ Sub Main
         .Reset
         .Name "ground"
         .Component "board"
-        .Material "Novaa Antenna_Cu"
+        .Material "Ram Antenna_Cu"
         .Xrange "-45", "45"
         .Yrange "-45", "45"
         .Zrange "-0.035", "0"
@@ -70,7 +70,7 @@ Sub Main
         .Reset
         .Name "cross_arm_x"
         .Component "board"
-        .Material "Novaa Antenna_Cu"
+        .Material "Ram Antenna_Cu"
         .Xrange "-34", "34"
         .Yrange "-13", "13"
         .Zrange "1.5", "1.535"
@@ -82,7 +82,7 @@ Sub Main
         .Reset
         .Name "cross_arm_y"
         .Component "board"
-        .Material "Novaa Antenna_Cu"
+        .Material "Ram Antenna_Cu"
         .Xrange "-13", "13"
         .Yrange "-34", "34"
         .Zrange "1.5", "1.535"
@@ -155,7 +155,7 @@ End Sub
 
 const BAT = String.raw`@echo off
 setlocal
-title Novaa Antenna - Direct Desktop Link
+title Ram Antenna - Direct Desktop Link
 cd /d "%~dp0"
 where py >nul 2>&1
 if not errorlevel 1 (
@@ -172,7 +172,7 @@ cd "$(dirname "$0")"
 exec python3 -u ./novaa_bridge.py
 `;
 
-const GITIGNORE = `# Novaa Antenna Option A kit ignores — keeps your API keys & tokens private
+const GITIGNORE = `# Ram Antenna Option A kit ignores — keeps your API keys & tokens private
 config.local.json
 .env
 .env.local
@@ -204,15 +204,15 @@ const STARTER_FILES = [
   { name: "option-a/cst/build_cross_patch_4p8GHz.bas", content: CST_MACRO },
 ];
 
-const README_MD = `# Novaa Antenna · Direct solver link (Option A)
+const README_MD = `# Ram Antenna · Direct solver link (Option A)
 
-Connect the Novaa Antenna website directly to your local MATLAB and CST installations. No account or AI key is required. Job files and scripts go to the local agent, not to an external solver service. You need licensed applications on this computer.
+Connect the Ram Antenna website directly to your local MATLAB and CST installations. No account or AI key is required. Job files and scripts go to the local agent, not to an external solver service. You need licensed applications on this computer.
 
 ## Pair once per session
 
 1. Unzip this kit on the same machine as your browser and solvers. Install Python 3.10+ compatible with the applications you use.
 2. On Windows, open START_HERE.bat. On Linux or macOS, run bash START_HERE.sh. You can also use python novaa_bridge.py from this directory. Do not run as administrator.
-3. In Novaa Antenna Studio, select Connect solvers. Enter the temporary pairing code from the terminal. Select Pair & connect. You may also choose either application individually. Allow local network access in the browser. If embedded, use a top-level browser tab.
+3. In Ram Antenna Studio, select Connect solvers. Enter the temporary pairing code from the terminal. Select Pair & connect. You may also choose either application individually. Allow local network access in the browser. If embedded, use a top-level browser tab.
 4. Review the per-application result and open a connected solver. The web preview is an analytical estimate, not a solver measurement. Explicitly run a trusted script or project to get desktop results.
 5. Keep the terminal open. Disconnect in the app to rotate the code or press Ctrl+C to stop the agent. Never share this code. Only pair a trusted site: it can run scripts on this computer. Reloading the website forgets the code; use the current one from the terminal to pair again.
 
@@ -220,7 +220,7 @@ The address defaults to http://127.0.0.1:8765. For another port, start python no
 
 ## MATLAB
 
-- For an existing session, install the MATLAB Engine for Python matching your release and run matlab.engine.shareEngine in MATLAB before connecting. Share only the intended session. Novaa Antenna reuses a shared session or starts an engine. Windows also supports MATLAB COM via pywin32.
+- For an existing session, install the MATLAB Engine for Python matching your release and run matlab.engine.shareEngine in MATLAB before connecting. Share only the intended session. Ram Antenna reuses a shared session or starts an engine. Windows also supports MATLAB COM via pywin32.
 - Without an engine, put the MATLAB bin folder on PATH or set MATLAB_ROOT and reconnect. Batch ready means a real version probe succeeded and each job starts its own MATLAB process, not a persistent desktop session.
 - Open Studio plots to reproduce the estimated response in base MATLAB. For a rectangular element solve, use the Antenna Toolbox template or option-a/models/patch_element_4p8ghz.m. It requires Antenna Toolbox. It is not the same model as the CST cross patch or a complete array. Script errors are not replaced by illustrative results.
 - Use scripts which create new figures. Only new MATLAB figures from each run return to the browser. The local novaa_jobs directory contains individual job outputs.
@@ -238,11 +238,11 @@ The bridge never uploads your scripts or projects anywhere. MATLAB and CST run o
 
 ## Caches
 
-Clear caches in the website refreshes Novaa Antenna's web caches and clears temporary solver previews. It does not erase your source files, desktop jobs, application settings, or saved projects. The app requests an HTTP cache reset in supported browsers.
+Clear caches in the website refreshes Ram Antenna's web caches and clears temporary solver previews. It does not erase your source files, desktop jobs, application settings, or saved projects. The app requests an HTTP cache reset in supported browsers.
 `;
 
 export function buildKitEntries(bridgePy: string): ZipEntry[] {
-  const root = "Novaa_OptionA_Kit/";
+  const root = "Ram_OptionA_Kit/";
   const entries: ZipEntry[] = [
     { name: root, content: "" },
     { name: root + "option-a/", content: "" },

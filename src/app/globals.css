@@ -211,6 +211,14 @@ img {
 .wordmark img {
   width: 34px;
 }
+.wordmark-aps {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: #ff9843;
+  align-self: flex-start;
+  margin-top: 5px;
+}
 .nav-links {
   align-self: stretch;
   gap: clamp(21px, 2.12vw, 38px);

@@ -499,7 +499,7 @@ export default function Home() {
           downloadText(
             `${slug}.json`,
             JSON.stringify(
-              { application: "Novaa Antenna", source: "Analytical preview", design: current, result },
+              { application: "Ram Antenna", source: "Analytical preview", design: current, result },
               null,
               2,
             ),

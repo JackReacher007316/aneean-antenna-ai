@@ -1,6 +1,6 @@
 # novaa-antenna
 
-**Novaa Antenna — AI-Powered Antenna Design Studio**
+**Ram Antenna — AI-Powered Antenna Design Studio**
 Clubbed dual-model AI (**GLM-5.3 Flash** by Zhipu + **Kimi K3** by Moonshot) fused via a Mixture-of-Agents engine, paired with CST/MATLAB-style figures, MATLAB Engine integration, Anaconda Python export and GitHub sync.
 
 ## 🌐 Live Site (permanent)

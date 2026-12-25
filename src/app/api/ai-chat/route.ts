@@ -9,5 +9,5 @@ export async function POST(req: Request) {
     .slice(0, 4000);
   if (!message) return Response.json({ error: "Enter a question." }, { status: 400 });
   const result = runAiCore(message, body.context || {});
-  return Response.json({ reply: result.reply, actions: result.actions, model: "Novaa Antenna Core" });
+  return Response.json({ reply: result.reply, actions: result.actions, model: "Ram Antenna Core" });
 }

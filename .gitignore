@@ -18,4 +18,4 @@ __pycache__/
 *.pyc
 
 # Shipped desktop-kit download served from the static site
-!public/downloads/Novaa_OptionA_Kit.zip
+!public/downloads/Ram_OptionA_Kit.zip

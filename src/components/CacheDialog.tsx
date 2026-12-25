@@ -62,7 +62,7 @@ export function CacheDialog({
             <CircleAlert size={28} className="attention" />
           )}
           <div>
-            <b>{done ? "Novaa Antenna refreshed" : "Some caches still need attention"}</b>
+            <b>{done ? "Ram Antenna refreshed" : "Some caches still need attention"}</b>
             <p>
               {report.entries + report.stores} temporary{" "}
               {report.entries + report.stores === 1 ? "item" : "items"} removed.{" "}
@@ -73,7 +73,7 @@ export function CacheDialog({
       ) : (
         <>
           <p className="link-intro">
-            Refresh Novaa Antenna on this browser and remove temporary copies. Your current design stays open.
+            Refresh Ram Antenna on this browser and remove temporary copies. Your current design stays open.
           </p>
           <ul className="cache-list">
             <li>

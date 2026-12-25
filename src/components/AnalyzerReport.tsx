@@ -180,7 +180,7 @@ export default function AnalyzerReport({
             onClick={() =>
               downloadText(
                 `${fileSlug(file.name)}-report.json`,
-                JSON.stringify({ application: "Novaa Antenna", report: r, vision }, null, 2),
+                JSON.stringify({ application: "Ram Antenna", report: r, vision }, null, 2),
                 "application/json",
               )
             }

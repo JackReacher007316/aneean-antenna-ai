@@ -1,4 +1,4 @@
-// Novaa Antenna Deep AI — full-time, keyless RF reasoning engine.
+// Ram Antenna Deep AI — full-time, keyless RF reasoning engine.
 // Intent classifier → design/spec recommendation → diagnostics → actionable output.
 import { calculatePatch } from "./antenna";
 
@@ -398,7 +398,7 @@ export function diagnoseWorkspace(snap: WorkspaceSnapshot): Diagnostic[] {
         refKey: f.name,
         kind: "good",
         message:
-          "Touchstone data ready — Novaa Antenna parses it into S11/VSWR curves instantly; plotting in real MATLAB available.",
+          "Touchstone data ready — Ram Antenna parses it into S11/VSWR curves instantly; plotting in real MATLAB available.",
       });
     } else if (n.endsWith(".cst") || n.endsWith(".bas")) {
       d.push({
@@ -485,7 +485,7 @@ const KB: { keys: string[]; a: string }[] = [
   },
   {
     keys: ["github", "repo", "push", "commit", "option a", "option-a"],
-    a: "No account, repository or extra key is needed. Novaa Antenna connects straight to MATLAB and CST on your own PC: download the desktop kit from Integrations, run START_HERE on that computer, then use Connect solvers in Studio and enter the pairing code from the terminal. Your .m and .cst files stay on your machine — the bridge runs them locally and returns the real solver figures.",
+    a: "No account, repository or extra key is needed. Ram Antenna connects straight to MATLAB and CST on your own PC: download the desktop kit from Integrations, run START_HERE on that computer, then use Connect solvers in Studio and enter the pairing code from the terminal. Your .m and .cst files stay on your machine — the bridge runs them locally and returns the real solver figures.",
   },
   {
     keys: ["anaconda", "python environment", "conda"],
@@ -493,7 +493,7 @@ const KB: { keys: string[]; a: string }[] = [
   },
   {
     keys: ["glm", "kimi", "api key", "free ai", "no api", "zero api"],
-    a: "You do NOT need API keys to run the Novaa Antenna Core AI — the deep local engine sorts your workspace, answers physics questions and operates the website. GLM-5.3-Flash + Kimi K3 are optional cloud boosters: paste Z.ai/Moonshot keys (or one OpenRouter key) in AI Models for their larger external LLMs.",
+    a: "You do NOT need API keys to run the Ram Antenna Core AI — the deep local engine sorts your workspace, answers physics questions and operates the website. GLM-5.3-Flash + Kimi K3 are optional cloud boosters: paste Z.ai/Moonshot keys (or one OpenRouter key) in AI Models for their larger external LLMs.",
   },
   {
     keys: ["cross", "dual polar", "4.8 ghz", "4.8g", "reference"],
@@ -562,7 +562,7 @@ export function organizeWorkspace(snap: WorkspaceSnapshot): OrganizeResult {
       refKey: `file:${f.name}`,
       category: c.category,
       title: humanize(f.name),
-      summary: `${f.name}${sizeKb} — auto-sorted by Novaa Antenna Core. ${c.category === "Touchstone Measurements" ? "Real S11/VSWR can be plotted instantly and sent to MATLAB." : c.category === "CST Studio Projects" ? "Run in real CST Studio via the bridge." : c.category === "MATLAB Scripts" ? "Load into the MATLAB runner and execute on your PC." : "Ready for AI analysis and reporting."}`,
+      summary: `${f.name}${sizeKb} — auto-sorted by Ram Antenna Core. ${c.category === "Touchstone Measurements" ? "Real S11/VSWR can be plotted instantly and sent to MATLAB." : c.category === "CST Studio Projects" ? "Run in real CST Studio via the bridge." : c.category === "MATLAB Scripts" ? "Load into the MATLAB runner and execute on your PC." : "Ready for AI analysis and reporting."}`,
       tags: c.tags,
       source: "Import",
       priority: c.priority,
@@ -718,7 +718,7 @@ export function runAiCore(messageRaw: string, ctx: WorkspaceSnapshot = {}): AiCo
       const diag = diagnoseWorkspace(ctx);
       const alerts = diag.filter((d) => d.kind !== "good").length;
       return {
-        reply: `On it — I'm your full-time Novaa Antenna Core AI (always on, zero API keys). ${org.summary}\n\n${diag.length ? `Diagnostics: ${alerts} item(s) need attention, ${diag.length - alerts} ready to run. Recommended next: ${diag[0]?.message || ""}` : "No pending issues — workspace is healthy."}\n\nOpen the AI Organizer board to see every board — it auto-sorts new uploads/syncs for you.`,
+        reply: `On it — I'm your full-time Ram Antenna Core AI (always on, zero API keys). ${org.summary}\n\n${diag.length ? `Diagnostics: ${alerts} item(s) need attention, ${diag.length - alerts} ready to run. Recommended next: ${diag[0]?.message || ""}` : "No pending issues — workspace is healthy."}\n\nOpen the AI Organizer board to see every board — it auto-sorts new uploads/syncs for you.`,
         actions,
         chips,
         remember,
@@ -761,7 +761,7 @@ export function runAiCore(messageRaw: string, ctx: WorkspaceSnapshot = {}): AiCo
       actions.push({ type: "download-kit", label: "Download desktop kit" });
       return {
         reply:
-          "Novaa Antenna connects directly to the MATLAB and CST already installed on your PC. Download the desktop kit from Integrations, run START_HERE on that computer, then open Connect solvers in Studio and enter the pairing code from the terminal. Nothing runs in the cloud — your scripts and solver stay on your machine.",
+          "Ram Antenna connects directly to the MATLAB and CST already installed on your PC. Download the desktop kit from Integrations, run START_HERE on that computer, then open Connect solvers in Studio and enter the pairing code from the terminal. Nothing runs in the cloud — your scripts and solver stay on your machine.",
         actions,
         chips,
         remember,
@@ -809,7 +809,7 @@ export function runAiCore(messageRaw: string, ctx: WorkspaceSnapshot = {}): AiCo
       actions.push({ type: "open-organizer", label: "Open AI Organizer", tab: "organizer" });
       return {
         reply:
-          "I'm Novaa Antenna Core — the full-time built-in AI engine. I: (1) classify, recommend and diagnose antenna types & substrates, (2) sort uploads/projects into the Organizer, (3) operate the website with one-click actions, (4) remember what you use (frequency, type), (5) guide real MATLAB + CST through the desktop bridge. No key is needed for Core. GPT-6.3 Astra Max, GLM and Kimi are optional cloud connections.",
+          "I'm Ram Antenna Core — the full-time built-in AI engine. I: (1) classify, recommend and diagnose antenna types & substrates, (2) sort uploads/projects into the Organizer, (3) operate the website with one-click actions, (4) remember what you use (frequency, type), (5) guide real MATLAB + CST through the desktop bridge. No key is needed for Core. GPT-6.3 Astra Max, GLM and Kimi are optional cloud connections.",
         actions,
         chips,
         remember,
@@ -825,7 +825,7 @@ export function runAiCore(messageRaw: string, ctx: WorkspaceSnapshot = {}): AiCo
       }
       actions.push({ type: "sort-now", label: "Sort my workspace" });
       return {
-        reply: `I'm your full-time Novaa Antenna Core AI — always on, zero keys. I can sort your antenna files/projects, explain S11/gain/patterns, recommend topology/substrate/feed per goal, and guide MATLAB + CST on your own PC. Try: “design Yagi for high gain at 5.8 GHz”, “sort my workspace”, or “explain directivity vs realized gain”.`,
+        reply: `I'm your full-time Ram Antenna Core AI — always on, zero keys. I can sort your antenna files/projects, explain S11/gain/patterns, recommend topology/substrate/feed per goal, and guide MATLAB + CST on your own PC. Try: “design Yagi for high gain at 5.8 GHz”, “sort my workspace”, or “explain directivity vs realized gain”.`,
         actions,
         chips,
         remember,

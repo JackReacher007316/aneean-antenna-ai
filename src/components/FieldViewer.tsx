@@ -568,7 +568,7 @@ export function FieldViewer({
               onClick={() =>
                 saveCanvas(
                   document.getElementById(id) as HTMLCanvasElement,
-                  `Novaa Antenna-${mode}-${result.resonantFreq}GHz.png`,
+                  `Ram Antenna-${mode}-${result.resonantFreq}GHz.png`,
                 )
               }
             >

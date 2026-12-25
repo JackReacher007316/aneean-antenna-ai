@@ -1,10 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="novaa-n" x1="10" y1="12" x2="54" y2="54" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ff9843"/>
+    <linearGradient id="ramGrad" x1="14" y1="8" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffb25e"/>
+      <stop offset="0.55" stop-color="#ff9843"/>
       <stop offset="1" stop-color="#ff521c"/>
     </linearGradient>
+    <path id="ramRay" d="M32 5v6" stroke="#ff9824" stroke-width="3" stroke-linecap="round"/>
   </defs>
-  <path d="M10 54V12h9l26 28V12h9v42h-9L19 26v28h-9Z" fill="url(#novaa-n)"/>
-  <circle cx="51" cy="9" r="4" fill="#ff722b"/>
+  <use href="#ramRay"/>
+  <use href="#ramRay" transform="rotate(45 32 32)"/>
+  <use href="#ramRay" transform="rotate(90 32 32)"/>
+  <use href="#ramRay" transform="rotate(135 32 32)"/>
+  <use href="#ramRay" transform="rotate(180 32 32)"/>
+  <use href="#ramRay" transform="rotate(225 32 32)"/>
+  <use href="#ramRay" transform="rotate(270 32 32)"/>
+  <use href="#ramRay" transform="rotate(315 32 32)"/>
+  <circle cx="32" cy="32" r="15" fill="url(#ramGrad)"/>
+  <path d="M21 11v42" stroke="#9a3412" stroke-width="2" stroke-linecap="round"/>
+  <path d="M21 11Q40 32 21 53" stroke="url(#ramGrad)" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M13 32h39" stroke="#9a3412" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M52 32L43 27.5v9L52 32Z" fill="#9a3412"/>
+  <path d="M13 32l7-6M13 32l7 6" stroke="#ff521c" stroke-width="3" stroke-linecap="round"/>
 </svg>

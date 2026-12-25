@@ -264,7 +264,7 @@ export async function callKimi(params: {
 }
 
 /* ---------------- Text Clubbed Chat ---------------- */
-const RF_SYSTEM_COMMON = `You are part of Novaa Antenna Studio, a professional RF engineering studio.
+const RF_SYSTEM_COMMON = `You are part of Ram Antenna Studio, a professional RF engineering studio.
 Answer clearly and concretely. Use technical accuracy (dBi, dB, VSWR, λg, εr, tanδ, φ cuts, MoM/FIT).
 Keep answers structured with short bullet points or short paragraphs (150–300 words). Do not invent fake exact measurements; give engineering estimates and state assumptions.`;
 
@@ -390,7 +390,7 @@ ${kimiM.text}
 Combine both answers into ONE coherent, non-repetitive expert answer (200–280 words max). Merge overlapping points, resolve any conflicts using physics (prefer Kimi on deep physics, GLM on geometry), and keep it readable. Return ONLY the merged answer text.`;
     // Try synthesis on a live model (prefer GLM low effort = fast)
     const liveSys =
-      "You are the synthesis engine of Novaa Antenna Studio. Merge two model answers into one clean answer.";
+      "You are the synthesis engine of Ram Antenna Studio. Merge two model answers into one clean answer.";
     const synthOpts = { prompt: mergePrompt, system: liveSys, maxTokens: 1200 };
     const preferGLM = glmM.live || !kimiM.live;
     let merged = "";
@@ -507,7 +507,7 @@ export async function runClubbedVision(params: {
     };
   }
 
-  const kimiSys = `You are Kimi K3, senior antenna/RF engineer at Novaa Antenna Studio. Given visual extraction and geometry numbers, give a sharp expert engineering assessment (max 120 words) and 3 concise, specific improvement actions.`;
+  const kimiSys = `You are Kimi K3, senior antenna/RF engineer at Ram Antenna Studio. Given visual extraction and geometry numbers, give a sharp expert engineering assessment (max 120 words) and 3 concise, specific improvement actions.`;
 
   let kimiReview = "";
   let kimiSuggestions: string[] = [];

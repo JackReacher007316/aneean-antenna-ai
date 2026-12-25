@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   }
   return Response.json({
     status: "local-only",
-    message: "Export the script from Novaa Antenna → Integrations → Python & Anaconda and run it on your computer.",
+    message: "Export the script from Ram Antenna → Integrations → Python & Anaconda and run it on your computer.",
     requires: ["Python 3", "numpy", "matplotlib"],
   });
 }
