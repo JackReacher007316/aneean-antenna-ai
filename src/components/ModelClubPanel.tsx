@@ -176,7 +176,7 @@ export default function ModelClubPanel({ keys, setKeys, context, onFocusKeys }: 
             <button onClick={() => runTest()} disabled={testing} className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50">
               {testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />} Test Both Models Live
             </button>
-            <span className="flex items-center gap-1 text-[11px] text-slate-400"><ShieldCheck className="h-3.5 w-3.5 text-emerald-400" /> Keys stay in this browser session only (never saved to DB or GitHub).</span>
+            <span className="flex items-center gap-1 text-[11px] text-slate-400"><ShieldCheck className="h-3.5 w-3.5 text-emerald-400" /> Keys stay in this browser session only (never saved to any server).</span>
           </div>
           <div className="flex rounded-xl border border-[#1e2d4a] bg-[#060a14] p-1 text-xs font-bold">
             {[
