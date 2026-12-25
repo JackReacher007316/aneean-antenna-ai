@@ -10,6 +10,7 @@ and bring back real solver results and real MATLAB figure images.
 Usage:
     python aneean_bridge.py                 (default port 8765)
     python aneean_bridge.py --port 8765
+    python aneean_bridge.py --selftest      (only DETECTS MATLAB/CST on this PC and prints a report, then exits)
 
 Optional extras for best experience:
     MATLAB Engine API for Python: run <MATLAB>/extern/engines/python/setup.py install
@@ -215,7 +216,7 @@ def wrap_matlab_export(user_code, job_dir):
         "  try\n"
         "    novaa_fh = novaa_all_figs(novaa_i);\n"
         "    novaa_out = fullfile('" + safe_dir + "', sprintf('novaa_matlab_fig_%02d.png', novaa_i));\n"
-        "    try, exportgraphics(novaa_fh, novaa_out, 'Resolution', 150); catch, saveas(novaa_fh, novaa_out); end\n"
+        "    try, exportgraphics(novaa_fh, novaa_out, 'Resolution', 200); catch, saveas(novaa_fh, novaa_out); end\n"
         "  catch\n"
         "  end\n"
         "end\n"
@@ -874,6 +875,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def main():
     global PORT
+    if "--selftest" in sys.argv:
+        mi = matlab_info()
+        ci = find_cst_install_info()
+        report = {
+            "bridgeVersion": BRIDGE_VERSION,
+            "matlab": mi,
+            "cst": ci,
+            "verdict": {
+                "matlabReady": bool(mi.get("installed")),
+                "cstReady": bool(ci.get("installed")),
+            },
+        }
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        print("SELFTEST_DONE: run 'python aneean_bridge.py' to start the bridge server." if (mi.get("installed") or ci.get("installed")) else "SELFTEST_DONE: MATLAB/CST not detected on this PC yet - install them or set PATH/MATLAB_ROOT, then re-run.")
+        return
     if "--port" in sys.argv:
         try:
             PORT = int(sys.argv[sys.argv.index("--port") + 1])

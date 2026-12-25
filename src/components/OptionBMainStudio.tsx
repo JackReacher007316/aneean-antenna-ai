@@ -658,7 +658,7 @@ export function OptionBMainStudio({
             <p className="font-bold">Bridge is not running yet on your PC — here is the 30-second setup:</p>
             <ol className="mt-1.5 list-decimal space-y-1 pl-5">
               <li>Click <b>Download Bridge</b> above to save <code>aneean_bridge.py</code> on your PC (the PC with MATLAB & CST installed).</li>
-              <li>Open Terminal / Command Prompt in that Downloads folder and run: <code className="rounded bg-black/40 px-2 py-0.5 text-cyan-300 select-all">python aneean_bridge.py</code></li>
+              <li>Open Terminal / Command Prompt in that Downloads folder and run: <code className="rounded bg-black/40 px-2 py-0.5 text-cyan-300 select-all">python aneean_bridge.py --selftest</code> first to verify MATLAB/CST detection, then run: <code className="rounded bg-black/40 px-2 py-0.5 text-cyan-300 select-all">python aneean_bridge.py</code> and keep that window open.</li>
               <li>Click <b>Check Bridge</b> above — MATLAB and CST will turn green (real hardware/software detection, no fakes).</li>
             </ol>
             {bridgeErr.startsWith("No bridge") && <p className="mt-1 text-[11px] text-amber-300/80">{bridgeErr}</p>}
