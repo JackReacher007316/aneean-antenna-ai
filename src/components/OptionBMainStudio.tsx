@@ -686,7 +686,7 @@ export function OptionBMainStudio({
         {bridgeHealth && (
           <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
             <span className="flex items-center gap-1.5 font-bold"><CheckCircle2 className="h-4 w-4 text-emerald-300" /> Bridge v{bridgeHealth.bridgeVersion} online on PC: {bridgeHealth.hostname}</span>
-            <span>MATLAB: <b className={bridgeHealth.matlab?.installed ? "text-emerald-300" : "text-amber-300"}>{bridgeHealth.matlab?.installed ? "Found on PC" : "Not found (set PATH)"}</b></span>
+            <span>MATLAB: <b className={bridgeHealth.matlab?.installed ? "text-emerald-300" : "text-amber-300"}>{bridgeHealth.matlab?.installed ? `Found on PC${bridgeHealth.matlab?.version ? ` (${bridgeHealth.matlab.version})` : ""}` : "Not found (set PATH)"}</b></span>
             <span>CST: <b className={bridgeHealth.cst?.installed ? "text-emerald-300" : "text-amber-300"}>{bridgeHealth.cst?.installed ? "Detected on PC" : "Not detected"}</b></span>
           </div>
         )}
