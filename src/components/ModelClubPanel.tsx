@@ -34,7 +34,7 @@ export default function ModelClubPanel({ keys, setKeys, context, onFocusKeys }: 
   const [messages, setMessages] = useState<ClubMsg[]>([
     {
       role: "ai",
-      text: "Welcome to the Aneean Model Club. I run GLM-5.3 Flash (Zhipu) and Kimi K3 (Moonshot) together in parallel — GLM crunches RF physics, S-parameters and MATLAB math while Kimi K3 reasons deeply about geometry, materials and patterns, then I fuse both answers into one expert result.\n\nUpload an antenna photo in File Analyzer for Kimi K3 Vision analysis, or ask me anything below. Add your API keys in 'API Keys & Live Test' for live model inference.",
+      text: "Welcome to the Novaa Model Club. I run GLM-5.3 Flash (Zhipu) and Kimi K3 (Moonshot) together in parallel — GLM crunches RF physics, S-parameters and MATLAB math while Kimi K3 reasons deeply about geometry, materials and patterns, then I fuse both answers into one expert result.\n\nUpload an antenna photo in File Analyzer for Kimi K3 Vision analysis, or ask me anything below. Add your API keys in 'API Keys & Live Test' for live model inference.",
       fusionSource: "builtin-engine",
     },
   ]);
@@ -158,7 +158,7 @@ export default function ModelClubPanel({ keys, setKeys, context, onFocusKeys }: 
           <div className="flex items-center gap-2.5">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-lime-400 text-[#060a14]"><Brain className="h-6 w-6" /></div>
             <div>
-              <h3 className="font-black text-white">Aneean Fusion</h3>
+              <h3 className="font-black text-white">Novaa Fusion</h3>
               <p className="text-xs text-lime-300">Mixture-of-Agents merger</p>
             </div>
           </div>
@@ -289,7 +289,7 @@ export default function ModelClubPanel({ keys, setKeys, context, onFocusKeys }: 
                         m.fusionSource === "single-model" ? "bg-cyan-400 text-[#060a14]" : "bg-slate-700 text-slate-200"}`}>
                         {m.fusionSource === "moa-llm" ? "✦ CLUBBED FUSION (GLM + KIMI)" :
                          m.fusionSource === "single-model" ? (m.glm?.ok ? "GLM-5.3 Flash (Live)" : "Kimi K3 (Live)") :
-                         m.fusionSource === "local-composer" ? "✦ CLUBBED (Local Merger)" : "Aneean Built-in Physics Engine"}
+                         m.fusionSource === "local-composer" ? "✦ CLUBBED (Local Merger)" : "Novaa Built-in Physics Engine"}
                       </span>
                       {m.totalLatencyMs ? <span className="text-[10px] text-slate-500">{(m.totalLatencyMs / 1000).toFixed(2)}s</span> : null}
                     </div>

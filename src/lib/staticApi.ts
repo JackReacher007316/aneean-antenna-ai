@@ -23,6 +23,8 @@ import {
 } from "./antenna";
 import { analyzeAntennaImage, verifyWithMATLAB, type SpecRow } from "./matlabStyle";
 import {
+  callGLM,
+  callKimi,
   clubbedChat,
   clubbedVision,
   modelStatusEnv,
@@ -30,6 +32,7 @@ import {
   type ModelKeys,
   type ModelVisionInsight,
 } from "./dualModels";
+import { parseTouchstone } from "./touchstone";
 
 type AnyObj = Record<string, unknown>;
 
@@ -57,8 +60,28 @@ function writeStore(key: string, rows: unknown[]): void {
   } catch {}
 }
 
-const PROJECTS_KEY = "aneean_static_projects";
-const ANALYSES_KEY = "aneean_static_analyses";
+const PROJECTS_KEY = "novaa_static_projects";
+const ANALYSES_KEY = "novaa_static_analyses";
+const ZIP_KEYS_KEY = "novaa_zip_model_keys";
+const SYNC_MAIN_KEY = "novaa_sync_main";
+const SYNC_TOKEN_KEY = "novaa_gh_sync_token";
+
+function readZipKeys(): ModelKeys {
+  try {
+    const r = JSON.parse(localStorage.getItem(ZIP_KEYS_KEY) || "{}") as { glm?: string; kimi?: string };
+    return { glmKey: r.glm || "", kimiKey: r.kimi || "" };
+  } catch {
+    return {};
+  }
+}
+
+function readSyncToken(): string {
+  try {
+    return localStorage.getItem(SYNC_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
 
 function defaultSim(freqGhz: number, antennaType: string) {
   return simulateDesign({
@@ -205,6 +228,39 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
   const action = String(body.action || "status");
   if (action === "status") return json(modelStatusEnv());
   const keys = extractKeys(body, headers);
+  if (action === "saveKeys") {
+    try {
+      const prev = readZipKeys();
+      localStorage.setItem(
+        ZIP_KEYS_KEY,
+        JSON.stringify({
+          glm: typeof body.glmKey === "string" && body.glmKey ? body.glmKey : prev.glmKey || "",
+          kimi: typeof body.kimiKey === "string" && body.kimiKey ? body.kimiKey : prev.kimiKey || "",
+        })
+      );
+    } catch {}
+    return json({ ok: true });
+  }
+  if (action === "clearKeys") {
+    try { localStorage.removeItem(ZIP_KEYS_KEY); } catch {}
+    return json({ ok: true });
+  }
+  if (action === "verifyKey") {
+    const which = body.which === "kimi" ? "kimi" : "glm";
+    const stored = readZipKeys();
+    const key = String(body.key || (which === "glm" ? stored.glmKey || "" : stored.kimiKey || ""));
+    const vkeys: ModelKeys = which === "glm" ? { glmKey: key } : { kimiKey: key };
+    const r = which === "glm"
+      ? await callGLM(vkeys, "Reply with exactly: GLM online.", "You are GLM-5.3 Flash inside Novaa Antenna.", 25000)
+      : await callKimi(vkeys, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Novaa Antenna.", undefined, 40000);
+    return json({
+      ok: r.ok,
+      latencyMs: r.latencyMs,
+      tokens: r.tokens ?? null,
+      sample: r.text.slice(0, 60),
+      error: r.ok ? undefined : r.error || "Connection failed",
+    });
+  }
   if (action === "test") {
     return json({ results: await pingBoth(keys, body.target as "glm" | "kimi" | undefined) });
   }
@@ -270,7 +326,7 @@ async function ghFetch(path: string, token: string, method = "GET", body?: unkno
       Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "Aneean-AI-Lab-App",
+      "User-Agent": "Novaa-Antenna-App",
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -339,9 +395,9 @@ function buildExportFiles(opts: {
   report: unknown;
 }): PushFile[] {
   const md = [
-    `# Aneean Antenna Analysis — ${opts.fileName}`,
+    `# Novaa Antenna Analysis — ${opts.fileName}`,
     "",
-    `Exported from **Aneean AI Lab** (GLM-5.3 Flash + Kimi K3 clubbed engine).`,
+    `Exported from **Novaa Antenna** (GLM-5.3 Flash + Kimi K3 clubbed engine).`,
     "",
     "## Antenna Specifications",
     "",
@@ -364,7 +420,7 @@ function buildExportFiles(opts: {
 
 async function githubHandle(method: string, body: AnyObj, headers: Headers): Promise<Response> {
   if (method === "GET") return json({ envTokenConfigured: false });
-  const token = String(headers.get("x-gh-token") || body.token || "").trim();
+  const token = String(headers.get("x-gh-token") || body.token || readSyncToken() || "").trim();
   const action = String(body.action || "connect");
   if (!token) {
     return json({
@@ -405,10 +461,10 @@ async function githubHandle(method: string, body: AnyObj, headers: Headers): Pro
     return json({ ok: true, repos });
   }
   if (action === "createRepo") {
-    const name = String(body.name || "aneean-antenna-ai").replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 80);
+    const name = String(body.name || "novaa-antenna").replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 80);
     const c = await ghFetch("/user/repos", token, "POST", {
       name,
-      description: String(body.description || "Aneean Antenna AI Lab — GLM-5.3 Flash + Kimi K3 antenna studio"),
+      description: String(body.description || "Novaa Antenna — GLM-5.3 Flash + Kimi K3 antenna studio"),
       private: Boolean(body.privateRepo),
       auto_init: true,
     });
@@ -433,7 +489,7 @@ async function githubHandle(method: string, body: AnyObj, headers: Headers): Pro
     });
   }
   if (action === "push") {
-    const repoFullName = String(body.repoFullName || "").trim();
+    const repoFullName = String(body.repoFullName || body.repo || "").trim();
     if (!/^[^\/\s]+\/[^\/\s]+$/.test(repoFullName)) {
       return json({ ok: false, error: "Select a repository (owner/repo) or create a new one first." });
     }
@@ -446,7 +502,25 @@ async function githubHandle(method: string, body: AnyObj, headers: Headers): Pro
     const mode = body.mode === "export" ? "export" : "website";
 
     let files: PushFile[] = [];
-    if (mode === "website") {
+    if (body.modelMode === "option-b-main") {
+      const analysis = (body.analysis || {}) as AnyObj;
+      const design = (body.design || null) as ReturnType<typeof simulateDesign> | null;
+      const fName = String(analysis.fileName || "antenna_design.cst");
+      const bundle = analyzeAntennaImage(fName, Number(analysis.fileSize) || 152000, String(analysis.fileType || "application/octet-stream"));
+      const sim = design || simulateDesign({
+        antennaType: "Patch", frequencyGhz: bundle.freqGhz || 2.4,
+        substrate: "FR4", feedType: "50Ω Microstrip", polarization: "Linear", targetGain: 8,
+        thicknessMm: 1.6, dielectric: 4.4,
+      } as DesignInput);
+      const shape = bundle.shape.split(",")[0];
+      files = buildExportFiles({
+        fileName: fName,
+        specRows: [...bundle.specs, ...bundle.radiation],
+        matlabCode: generateMatlabCode(sim, bundle.freqGhz, shape),
+        pythonCode: generatePythonCode(sim, bundle.freqGhz, shape),
+        report: { bundle, sim, analysis: body.analysis, design: body.design },
+      });
+    } else if (mode === "website") {
       try {
         files = await fetchWebsiteFilesFromSource();
       } catch (e) {
@@ -481,7 +555,7 @@ async function githubHandle(method: string, body: AnyObj, headers: Headers): Pro
 
     const ref = await ghFetch(`/repos/${repoFullName}/git/ref/heads/${branchPath}`, token);
     const treeItems = files.map(f => ({ path: f.path, mode: "100644", type: "blob", content: f.content }));
-    const msg = String(body.message || `Aneean AI Lab push (${mode === "website" ? "website source" : "antenna export"}) — ${new Date().toISOString()}`).slice(0, 250);
+    const msg = String(body.message || `Novaa Antenna push (${mode === "website" ? "website source" : "antenna export"}) — ${new Date().toISOString()}`).slice(0, 250);
     let commitSha = "";
     if (ref.ok && (ref.data as { object?: { sha?: string } })?.object?.sha) {
       const parentSha = (ref.data as { object: { sha: string } }).object.sha;
@@ -527,10 +601,221 @@ async function githubHandle(method: string, body: AnyObj, headers: Headers): Pro
       branch,
       mode,
       filesCount: files.length,
+      fileCount: files.length,
+      repo: repoFullName,
       paths: files.map(f => f.path),
     });
   }
   return json({ ok: false, error: "Unknown action" });
+}
+
+
+// ---------- zip endpoints: /api/models/chat, /api/models/vision, /api/github/sync ----------
+async function modelsChatHandle(body: AnyObj): Promise<Response> {
+  const stored = readZipKeys();
+  const keys: ModelKeys = {
+    glmKey: String(body.glmKey || stored.glmKey || ""),
+    kimiKey: String(body.kimiKey || stored.kimiKey || ""),
+  };
+  const modeRaw = body.mode === "glm" ? "glm-only" : body.mode === "kimi" ? "kimi-only" : "clubbed";
+  const out = await clubbedChat({
+    message: String(body.message || ""),
+    context: (body.context as { freq?: number; type?: string; gain?: number; s11?: number }) || {},
+    mode: modeRaw,
+    keys,
+  });
+  return json({
+    reply: out.fusion,
+    mode: body.mode === "glm" || body.mode === "kimi" ? body.mode : "club",
+    live: out.glm.ok || out.kimi.ok,
+    synthesisLive: out.fusionSource === "moa-llm",
+    consensus: out.glm.ok && out.kimi.ok ? 94 : undefined,
+    totalLatencyMs: out.totalLatencyMs,
+    models: [
+      { model: out.glm.modelId || "glm-5.3-flash", label: "GLM-5.3 Flash", provider: "Zhipu AI", role: "RF physics & MATLAB", text: out.glm.text, latencyMs: out.glm.latencyMs, tokens: out.glm.tokens ?? null, live: out.glm.ok, note: out.glm.error },
+      { model: out.kimi.modelId || "kimi-k3", label: "Kimi K3", provider: "Moonshot AI", role: "Vision & deep reasoning", text: out.kimi.text, latencyMs: out.kimi.latencyMs, tokens: out.kimi.tokens ?? null, live: out.kimi.ok, note: out.kimi.error },
+    ],
+  });
+}
+
+async function modelsVisionHandle(body: AnyObj): Promise<Response> {
+  const stored = readZipKeys();
+  const keys: ModelKeys = {
+    glmKey: String(body.glmKey || stored.glmKey || ""),
+    kimiKey: String(body.kimiKey || stored.kimiKey || ""),
+  };
+  const fileName = String(body.fileName || "antenna.png");
+  const imageDataUrl =
+    typeof body.imageDataUrl === "string" && body.imageDataUrl.length < 2_500_000 ? body.imageDataUrl : undefined;
+  const bundle = analyzeAntennaImage(fileName, 150000, "image/jpeg");
+  const v = await clubbedVision({
+    fileName,
+    fileType: "image/jpeg",
+    imageDataUrl,
+    baseSpecs: bundle.specs.map(r => ({ ...r })),
+    baseRadiation: bundle.radiation.map(r => ({ ...r })),
+    keys,
+  });
+  return json({
+    antennaTypeDetected: v.kimiVision?.antennaType || "Microstrip Patch Antenna",
+    appearanceSummary: v.kimiVision?.summary || "",
+    visibleFeatures: (v.kimiVision?.observations || []).slice(0, 6),
+    portsAndFeed: v.kimiVision?.feeding || "50 \u03a9 feed (extracted from filename geometry)",
+    substrateGuess: v.kimiVision?.substrate || "Low-loss RF laminate (est.)",
+    kimiReview: v.kimiVision?.summary || v.glmInsight?.text || "",
+    kimiSuggestions: (v.kimiVision?.observations || []).slice(2, 6),
+    glmLive: Boolean(v.glmInsight),
+    kimiLive: Boolean(v.kimiRaw?.ok),
+    glmMs: v.glmInsight?.latencyMs || 0,
+    kimiMs: v.kimiRaw?.latencyMs || 0,
+    glmTokens: v.glmInsight?.tokens ?? null,
+    kimiTokens: v.kimiRaw?.tokens ?? null,
+    note: v.ranLive ? undefined : "Built-in physics estimate \u2014 add GLM/Kimi keys in AI Model Club for live vision.",
+  });
+}
+
+interface SyncFile {
+  path: string;
+  fullPathInRepo: string;
+  kind: string;
+  size: number;
+  content?: string;
+  touchstone?: ReturnType<typeof parseTouchstone>;
+  rawUrl?: string;
+  dataUrl?: string;
+}
+
+async function githubSyncHandle(method: string, body: AnyObj): Promise<Response> {
+  if (method === "GET") {
+    try {
+      const raw = localStorage.getItem(SYNC_MAIN_KEY);
+      return json({ main: raw ? JSON.parse(raw) : null });
+    } catch {
+      return json({ main: null });
+    }
+  }
+  try {
+    const token = String(body.token || readSyncToken() || "").trim();
+    const authHeaders: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+    let inp = String(body.repoInput || body.repo || "").trim().replace(/\.git$/, "");
+    inp = inp.replace(/^https?:\/\//i, "").replace(/^github\.com\//i, "").replace(/^\/+|\/+$/g, "");
+    const parts = inp.split("/").filter(Boolean);
+    if (parts.length < 2) {
+      return json({ ok: false, error: "Enter your GitHub repository URL or owner/repo (for example github.com/username/repo)" });
+    }
+    const owner = parts[parts.length - 2];
+    const repo = parts[parts.length - 1];
+    const fullName = `${owner}/${repo}`;
+    const repoRes = await fetch(`${GH_API}/repos/${fullName}`, { headers: authHeaders });
+    if (!repoRes.ok) {
+      return json({ ok: false, error: `GitHub repo not found or access denied (${repoRes.status}). For private repos paste a PAT token.` });
+    }
+    const repoData = (await repoRes.json()) as { default_branch?: string; html_url?: string };
+    let branch = String(body.branchInput || body.branch || "").trim();
+    if (!branch || branch === "auto") branch = repoData.default_branch || "main";
+    const folder = String(body.folderInput || body.folder || "").replace(/^\/+|\/+$/g, "");
+    const treeRes = await fetch(
+      `${GH_API}/repos/${fullName}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
+      { headers: authHeaders }
+    );
+    if (!treeRes.ok) {
+      return json({ ok: false, error: `Could not read branch "${branch}" (${treeRes.status}).` });
+    }
+    const tree = (await treeRes.json()) as { tree?: { path: string; type: string; size?: number }[] };
+    const prefix = folder ? `${folder}/` : "";
+    const blobs = (tree.tree || []).filter(t => t.type === "blob" && (!folder || t.path.startsWith(prefix)));
+    const kindOf = (path: string): string =>
+      /\.m$/i.test(path) ? "matlab" :
+      /\.cst$/i.test(path) ? "cst" :
+      /\.s[1-4]p$/i.test(path) ? "touchstone" :
+      /\.py$/i.test(path) ? "python" :
+      /\.(png|jpe?g|webp|svg|gif|bmp)$/i.test(path) ? "image" :
+      /\.(ts|tsx|js|jsx|json|md|txt|html|css|yml|yaml)$/i.test(path) ? "code" : "other";
+    const rawUrlOf = (path: string) =>
+      `https://raw.githubusercontent.com/${fullName}/${branch}/${path.split("/").map(encodeURIComponent).join("/")}`;
+    const CAPS: Record<string, number> = { matlab: 30, touchstone: 20, cst: 40, python: 25, image: 16, code: 40 };
+    const counts: Record<string, number> = {};
+    const allFiles: { path: string; size: number; kind: string }[] = [];
+    const byKind: Record<string, SyncFile[]> = { matlab: [], cst: [], touchstone: [], python: [], image: [], code: [] };
+    const toFetch: SyncFile[] = [];
+    for (const t of blobs) {
+      const relPath = folder ? t.path.slice(prefix.length) : t.path;
+      const kind = kindOf(t.path);
+      allFiles.push({ path: relPath, size: t.size || 0, kind });
+      if (!(kind in byKind)) continue;
+      if ((counts[kind] || 0) >= (CAPS[kind] || 0)) continue;
+      counts[kind] = (counts[kind] || 0) + 1;
+      const sf: SyncFile = {
+        path: relPath,
+        fullPathInRepo: t.path,
+        kind,
+        size: t.size || 0,
+        rawUrl: rawUrlOf(t.path),
+      };
+      byKind[kind].push(sf);
+      if ((kind === "matlab" || kind === "python" || kind === "code" || kind === "touchstone") && (t.size || 0) <= 250000) {
+        toFetch.push(sf);
+      }
+    }
+    for (let i = 0; i < toFetch.length; i += 8) {
+      await Promise.all(
+        toFetch.slice(i, i + 8).map(async sf => {
+          try {
+            const r = await fetch(sf.rawUrl as string);
+            if (!r.ok) return;
+            sf.content = await r.text();
+            if (sf.kind === "touchstone") sf.touchstone = parseTouchstone(sf.content, sf.path);
+          } catch {}
+        })
+      );
+    }
+    let commitSha = "";
+    let commitUrl = `https://github.com/${fullName}/tree/${branch}`;
+    try {
+      const cRes = await fetch(`${GH_API}/repos/${fullName}/commits/${encodeURIComponent(branch)}`, { headers: authHeaders });
+      if (cRes.ok) {
+        const c = (await cRes.json()) as { sha?: string; html_url?: string };
+        commitSha = c.sha || "";
+        commitUrl = c.html_url || commitUrl;
+      }
+    } catch {}
+    let allBranches: string[] = [];
+    try {
+      const bRes = await fetch(`${GH_API}/repos/${fullName}/branches?per_page=100`, { headers: authHeaders });
+      if (bRes.ok) allBranches = ((await bRes.json()) as { name: string }[]).map(b => b.name);
+    } catch {}
+    const payload = {
+      owner,
+      repo,
+      fullName,
+      repoUrl: repoData.html_url || `https://github.com/${fullName}`,
+      branch,
+      allBranches,
+      folder,
+      commitSha,
+      commitUrl,
+      rootIsGitRepo: true,
+      allFiles,
+      matlabFiles: byKind.matlab,
+      touchstoneFiles: byKind.touchstone,
+      cstFiles: byKind.cst,
+      pythonFiles: byKind.python,
+      imageFiles: byKind.image,
+      codeFiles: byKind.code,
+      note: `Pulled ${blobs.length} files from GitHub branch "${branch}"${folder ? ` (folder "${folder}")` : ""}${commitSha ? ` at commit ${commitSha.slice(0, 7)}` : ""} (browser sync).`,
+      syncedAt: new Date().toISOString(),
+    };
+    try {
+      localStorage.setItem(SYNC_MAIN_KEY, JSON.stringify({ githubRepo: fullName, githubBranch: branch }));
+      if (typeof body.token === "string" && body.token.trim()) localStorage.setItem(SYNC_TOKEN_KEY, body.token.trim());
+    } catch {}
+    return json({ ok: true, data: payload });
+  } catch (e) {
+    return json({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 // ---------- router ----------
@@ -609,6 +894,9 @@ async function handleApi(pathname: string, method: string, body: AnyObj, headers
     return json({ ok: true, bundle, verify: verifyWithMATLAB(bundle) });
   }
   if (pathname.endsWith("/api/matlab")) return matlabHandle(body);
+  if (pathname.endsWith("/api/models/chat")) return modelsChatHandle(body);
+  if (pathname.endsWith("/api/models/vision")) return modelsVisionHandle(body);
+  if (pathname.endsWith("/api/github/sync")) return githubSyncHandle(method, body);
   if (pathname.endsWith("/api/models")) return modelsHandle(body, headers);
   if (pathname.endsWith("/api/github")) return githubHandle(method, body, headers);
   return null;

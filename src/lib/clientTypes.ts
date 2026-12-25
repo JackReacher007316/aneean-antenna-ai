@@ -30,14 +30,14 @@ export function modelKeyHeaders(cfg: ModelKeyConfig) {
 export function loadSessionKeys(): ModelKeyConfig {
   if (typeof window === "undefined") return { ...DEFAULT_KEY_CONFIG };
   try {
-    const raw = sessionStorage.getItem("aneean_model_keys");
+    const raw = sessionStorage.getItem("novaa_model_keys");
     if (raw) return { ...DEFAULT_KEY_CONFIG, ...JSON.parse(raw) };
   } catch {}
   return { ...DEFAULT_KEY_CONFIG };
 }
 
 export function saveSessionKeys(cfg: ModelKeyConfig) {
-  try { sessionStorage.setItem("aneean_model_keys", JSON.stringify(cfg)); } catch {}
+  try { sessionStorage.setItem("novaa_model_keys", JSON.stringify(cfg)); } catch {}
 }
 
 /** Downscale an image file in browser so base64 payload fits LLM vision limits (~1024px JPEG). */
