@@ -3,9 +3,9 @@ title Novaa Antenna Bridge - keep this window open
 cd /d "%~dp0"
 
 rem --- download the bridge script itself if it is missing ---
-if not exist "aneean_bridge.py" (
+if not exist "novaa_bridge.py" (
   echo Bridge file not found - downloading it from the Novaa Antenna website...
-  powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://jackreacher007316.github.io/aneean-antenna-ai/bridge/aneean_bridge.py' -OutFile 'aneean_bridge.py'"
+  powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://jackreacher007316.github.io/aneean-antenna-ai/bridge/novaa_bridge.py' -OutFile 'novaa_bridge.py'"
 )
 
 rem --- find Python: python first, then the py launcher ---
@@ -23,7 +23,7 @@ if not defined PY (
 )
 
 echo Checking MATLAB / CST on this PC...
-%PY% aneean_bridge.py --selftest
+%PY% novaa_bridge.py --selftest
 echo.
 echo ============================================================
 echo  Starting Novaa bridge on http://127.0.0.1:8765
@@ -32,5 +32,5 @@ echo  Now open the website and its Main Studio tab - MATLAB/CST
 echo  on THIS PC will connect automatically within seconds.
 echo  Press Ctrl+C in this window to stop the bridge.
 echo ============================================================
-%PY% aneean_bridge.py
+%PY% novaa_bridge.py
 pause

@@ -8,9 +8,9 @@ website can connect DIRECTLY to your real MATLAB and CST applications
 and bring back real solver results and real MATLAB figure images.
 
 Usage:
-    python aneean_bridge.py                 (default port 8765)
-    python aneean_bridge.py --port 8765
-    python aneean_bridge.py --selftest      (only DETECTS MATLAB/CST on this PC and prints a report, then exits)
+    python novaa_bridge.py                 (default port 8765)
+    python novaa_bridge.py --port 8765
+    python novaa_bridge.py --selftest      (only DETECTS MATLAB/CST on this PC and prints a report, then exits)
 
 Optional extras for best experience:
     MATLAB Engine API for Python: run <MATLAB>/extern/engines/python/setup.py install
@@ -976,7 +976,7 @@ def main():
             },
         }
         print(json.dumps(report, indent=2, ensure_ascii=False))
-        print("SELFTEST_DONE: run 'python aneean_bridge.py' to start the bridge server." if (mi.get("installed") or ci.get("installed")) else "SELFTEST_DONE: MATLAB/CST not detected on this PC yet - install them or set PATH/MATLAB_ROOT, then re-run.")
+        print("SELFTEST_DONE: run 'python novaa_bridge.py' to start the bridge server." if (mi.get("installed") or ci.get("installed")) else "SELFTEST_DONE: MATLAB/CST not detected on this PC yet - install them or set PATH/MATLAB_ROOT, then re-run.")
         return
     if "--port" in sys.argv:
         try:
