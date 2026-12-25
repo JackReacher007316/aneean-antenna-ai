@@ -6,7 +6,7 @@ import StaticApiShim from "@/components/StaticApiShim";
 export const metadata: Metadata = {
   title: "NOVAA ANTENNA — GLM-5.3 Flash × Kimi K3 Antenna Studio",
   description:
-    "Clubbed GLM-5.3 Flash and Kimi K3 AI antenna studio: upload photos/CST, get farfield directivity & S-parameter figures, MATLAB verification, and push to GitHub.",
+    "Clubbed GLM-5.3 Flash and Kimi K3 AI antenna studio: upload photos/CST, get farfield directivity & S-parameter figures, real MATLAB & CST solver verification.",
   icons: { icon: "/favicon.svg" },
   openGraph: {
     title: "NOVAA ANTENNA — GLM-5.3 Flash × Kimi K3 Antenna Studio",
