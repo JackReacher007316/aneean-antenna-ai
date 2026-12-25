@@ -2,9 +2,14 @@ node_modules/
 .next/
 out/
 build/
+coverage/
 .env
 .env.*
 !.env.example
 *.log
 .DS_Store
 next-env.d.ts
+*.tsbuildinfo
+# Local export archives — the extracted source in this repo IS the project,
+# don't commit a second copy of it as a zip.
+*.zip

@@ -12,8 +12,6 @@ import {
 import { PolarPattern, SmithChart, PatternHeatmap } from "./charts";
 import { MatlabWindow, FarfieldFigure, SParamFigure, SpecTable } from "./CSTFigures";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 const GRAPH_TABS = [
   { id: "rl", label: "Return Loss & VSWR" },
   { id: "imp", label: "Impedance & Phase" },
@@ -71,11 +69,12 @@ export default function AnalyzerReport({ analysis, preview, fileName, onUseInDes
           </div>
         </div>
 
-        <div className="mt-4 grid gap-5 lg:grid-cols-[340px_1fr]">
+        <div className="mt-4 grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
           {/* Image preview with detection overlay */}
           <div>
             {isPhoto ? (
               <div className="relative overflow-hidden rounded-2xl border border-[#1e2d4a] bg-[#060a14]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={preview} alt={fileName} className="h-64 w-full object-cover opacity-90" />
                 {/* scanline */}
                 <div className="pointer-events-none absolute inset-x-0 h-16 bg-cyan-400/10 scanline" style={{ top: 0 }} />

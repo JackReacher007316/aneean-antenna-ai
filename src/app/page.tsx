@@ -63,7 +63,6 @@ export default function Home() {
 
   // Analyzer state
   const [files, setFiles] = useState<{ name: string; size: number; type: string; preview?: string }[]>([]);
-  /* eslint-disable @typescript-eslint/no-explicit-any */
   const [analysis, setAnalysis] = useState<any>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -98,14 +97,26 @@ export default function Home() {
 
   const sub = SUBSTRATES.find(s => s.name === substrate) || SUBSTRATES[0];
 
-  useEffect(() => { setKeyCfg(loadSessionKeys()); fetchProjects(); fetchConda(); }, []);
-
-  const fetchProjects = async () => {
+  async function fetchProjects() {
     try { const r = await fetch("/api/projects"); const d = await r.json(); if (Array.isArray(d)) setProjects(d); } catch {}
-  };
-  const fetchConda = async () => {
+  }
+  async function fetchConda() {
     try { const r = await fetch("/api/anaconda", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "status" }) }); const d = await r.json(); setCondaInfo(d); } catch {}
-  };
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    // API keys live in sessionStorage (client-only) — load them after mount,
+    // then fetch projects / conda status. Everything runs after an await
+    // inside this async callback, never synchronously in the effect body.
+    (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setKeyCfg(loadSessionKeys());
+      await Promise.all([fetchProjects(), fetchConda()]);
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   // ---- File handling ----
   const handleFiles = useCallback(async (fileList: FileList | File[]) => {
@@ -257,22 +268,22 @@ export default function Home() {
       {/* ===== HEADER ===== */}
       <header className="sticky top-0 z-50 border-b border-[#1e2d4a] bg-[#060a14]/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between px-4 py-3 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-400 text-[#060a14]"><Radio className="h-6 w-6" /></div>
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400 text-[#060a14]"><Radio className="h-6 w-6" /></div>
             <div>
               <h1 className="text-lg font-black tracking-tight text-white leading-none">ANEEAN <span className="text-cyan-400">AI LAB</span></h1>
-              <p className="text-[11px] text-slate-400">GLM-5.3 Flash × Kimi K3 • Clubbed Antenna Studio</p>
+              <p className="truncate text-[11px] text-slate-400">GLM-5.3 Flash × Kimi K3 • Clubbed Antenna Studio</p>
             </div>
           </div>
           <div className="hidden items-center gap-2 md:flex">
-            <span className="flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300"><span className="h-2 w-2 rounded-full bg-emerald-400 pulse-dot" /> AI Model Online</span>
-            <span className="rounded-full border border-[#1e2d4a] bg-[#0b1220] px-3 py-1.5 text-xs text-slate-300">Accuracy 94.2%</span>
-            <span className="rounded-full border border-[#1e2d4a] bg-[#0b1220] px-3 py-1.5 text-xs text-slate-300">12,400 Simulations</span>
-            <button onClick={() => setTab("github")} className="flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-bold text-white hover:border-cyan-400"><GitBranch className="h-4 w-4 text-cyan-300" /> Connect GitHub</button>
-            <button onClick={() => setTab("designer")} className="rounded-full bg-cyan-400 px-4 py-2 text-sm font-bold text-[#060a14] hover:bg-cyan-300">+ New Antenna</button>
+            <span className="hidden items-center gap-2 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300 xl:flex"><span className="h-2 w-2 rounded-full bg-emerald-400 pulse-dot" /> AI Model Online</span>
+            <span className="hidden whitespace-nowrap rounded-full border border-[#1e2d4a] bg-[#0b1220] px-3 py-1.5 text-xs text-slate-300 xl:inline-flex">Accuracy 94.2%</span>
+            <span className="hidden whitespace-nowrap rounded-full border border-[#1e2d4a] bg-[#0b1220] px-3 py-1.5 text-xs text-slate-300 xl:inline-flex">12,400 Simulations</span>
+            <button onClick={() => setTab("github")} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-bold text-white hover:border-cyan-400"><GitBranch className="h-4 w-4 text-cyan-300" /> Connect GitHub</button>
+            <button onClick={() => setTab("designer")} className="shrink-0 whitespace-nowrap rounded-full bg-cyan-400 px-4 py-2 text-sm font-bold text-[#060a14] hover:bg-cyan-300">+ New Antenna</button>
           </div>
         </div>
-        <div className="mx-auto flex max-w-[1440px] gap-1 overflow-x-auto px-4 pb-0 lg:px-8">
+        <div className="no-scrollbar mx-auto flex max-w-[1440px] items-end gap-1 overflow-x-auto px-4 lg:px-8">
           {tabs.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)} className={`flex shrink-0 items-center gap-2 rounded-t-xl px-4 py-2.5 text-sm font-semibold transition ${tab === t.id ? "bg-[#0f1a2e] text-cyan-300 border border-b-0 border-[#1e2d4a]" : "text-slate-400 hover:text-white"}`}>
               <t.icon className="h-4 w-4" /> {t.label}
@@ -284,7 +295,7 @@ export default function Home() {
 
       {/* ===== HERO ===== */}
       <section className="grid-bg border-b border-[#1e2d4a]">
-        <div className="mx-auto grid max-w-[1440px] gap-8 px-4 py-10 lg:grid-cols-[1.2fr_0.8fr] lg:px-8">
+        <div className="mx-auto grid max-w-[1440px] gap-8 px-4 py-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:px-8">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs font-semibold text-cyan-300">
               <Sparkles className="h-3.5 w-3.5" /> ANEEAN DUAL-AI • GLM-5.3 FLASH + KIMI K3 CLUBBED
@@ -349,7 +360,7 @@ export default function Home() {
         {/* ---------- ANALYZER ---------- */}
         {tab === "analyzer" && (
           <div className="fade-up space-y-5">
-            <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
+            <div className="grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
               {/* Upload column */}
               <div className="space-y-4">
                 <div
@@ -377,7 +388,10 @@ export default function Home() {
                     <div className="mt-3 space-y-2">
                       {files.map((f, i) => (
                         <div key={i} className="flex items-center gap-3 rounded-xl bg-[#060a14] p-2.5">
-                          {f.preview ? <img src={f.preview} alt={f.name} className="h-10 w-10 rounded-lg object-cover" /> : (
+                          {f.preview ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={f.preview} alt={f.name} className="h-10 w-10 rounded-lg object-cover" />
+                          ) : (
                             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#0f1a2e]">{f.name.match(/\.(jpg|jpeg|png|webp)$/i) ? <ImageIcon className="h-5 w-5 text-cyan-300" /> : <FileText className="h-5 w-5 text-slate-400" />}</div>
                           )}
                           <div className="min-w-0 flex-1">
@@ -444,7 +458,7 @@ export default function Home() {
                       </div>
                     ) : (
                       <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                        Your report below was generated by Aneean's built-in CST-style physics engine (works immediately, zero keys needed). To have <b className="text-violet-300">Kimi K3</b> literally look at the pixels of your photo and <b className="text-cyan-300">GLM-5.3 Flash</b> write live engineering notes, click the yellow button above to paste your API keys — it runs instantly.
+                        Your report below was generated by Aneean&apos;s built-in CST-style physics engine (works immediately, zero keys needed). To have <b className="text-violet-300">Kimi K3</b> literally look at the pixels of your photo and <b className="text-cyan-300">GLM-5.3 Flash</b> write live engineering notes, click the yellow button above to paste your API keys — it runs instantly.
                       </p>
                     )}
                   </div>
@@ -483,7 +497,7 @@ export default function Home() {
         {/* ---------- DESIGNER ---------- */}
         {tab === "designer" && (
           <div className="fade-up space-y-5">
-            <div className="grid gap-5 lg:grid-cols-[420px_1fr]">
+            <div className="grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
               <div className="glass rounded-3xl p-5">
                 <h3 className="flex items-center gap-2 text-lg font-black text-white"><Antenna className="h-5 w-5 text-cyan-400" /> Create New Antenna</h3>
                 <p className="mt-1 text-xs text-slate-400">AI + physics engine generates full simulation in &lt;1s</p>
@@ -638,7 +652,7 @@ export default function Home() {
 
         {/* ---------- MATLAB ---------- */}
         {tab === "matlab" && (
-          <div className="fade-up grid gap-5 lg:grid-cols-[380px_1fr]">
+          <div className="fade-up grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
             <div className="space-y-4">
               <div className="glass rounded-3xl p-5">
                 <h3 className="flex items-center gap-2 font-black text-white"><Code2 className="h-5 w-5 text-cyan-400" /> MATLAB Engine Link</h3>
@@ -811,7 +825,7 @@ export default function Home() {
 
         {/* ---------- ANACONDA ---------- */}
         {tab === "anaconda" && (
-          <div className="fade-up grid gap-5 lg:grid-cols-[380px_1fr]">
+          <div className="fade-up grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
             <div className="space-y-4">
               <div className="glass rounded-3xl p-5">
                 <h3 className="flex items-center gap-2 font-black text-white"><Terminal className="h-5 w-5 text-lime-300" /> Anaconda Environment</h3>
@@ -920,9 +934,18 @@ export default function Home() {
             <div className="flex items-center gap-2"><div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-400 text-[#060a14]"><Radio className="h-5 w-5" /></div><span className="font-black text-white">ANEEAN AI LAB</span></div>
             <p className="mt-2 text-xs leading-relaxed text-slate-500">Professional RF design studio with trained AI vision model, CST file analysis, MATLAB & Anaconda integration.</p>
           </div>
-          <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">Platform</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400"><li>File Analyzer</li><li>Antenna Designer</li><li>AI Assistant</li><li>Projects</li></ul></div>
-          <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">Integrations</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400"><li>MATLAB R2024b Engine</li><li>Anaconda (antenna-env)</li><li>CST Microwave Studio</li><li>scikit-rf / Meep</li></ul></div>
-          <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">AI Model</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400"><li>AntennaAI-v3 (Vision)</li><li>12,400 simulations</li><li>R² = 0.94 vs CST</li><li>0.5–40 GHz</li></ul></div>
+          <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">Platform</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400">
+            {([["File Analyzer", "analyzer"], ["Antenna Designer", "designer"], ["AI Model Club", "ai"], ["GitHub Sync", "github"], ["Projects", "projects"]] as const).map(([label, id]) => (
+              <li key={id}><button onClick={() => setTab(id)} className="text-left text-slate-400 transition hover:text-cyan-300">{label}</button></li>
+            ))}</ul></div>
+          <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">Integrations</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400">
+            {([["MATLAB R2024b Engine", "matlab"], ["Anaconda (antenna-env)", "anaconda"], ["CST Microwave Studio", "analyzer"], ["scikit-rf / Meep", "anaconda"]] as const).map(([label, id]) => (
+              <li key={label}><button onClick={() => setTab(id)} className="text-left text-slate-400 transition hover:text-cyan-300">{label}</button></li>
+            ))}</ul></div>
+          <div><h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">AI Model</h5><ul className="mt-2 space-y-1.5 text-sm text-slate-400">
+            {([["AntennaAI-v3 (Vision)", "ai"], ["12,400 simulations", "ai"], ["R² = 0.94 vs CST", "matlab"], ["0.5–40 GHz", "designer"]] as const).map(([label, id]) => (
+              <li key={label}><button onClick={() => setTab(id)} className="text-left text-slate-400 transition hover:text-cyan-300">{label}</button></li>
+            ))}</ul></div>
         </div>
         <div className="border-t border-[#1e2d4a] py-4 text-center text-xs text-slate-600">© 2026 ANEEAN AI LAB — GLM-5.3 Flash × Kimi K3 Clubbed RF Studio • S11 • VSWR • Radiation Patterns • MATLAB • Anaconda</div>
       </footer>

@@ -14,14 +14,37 @@ Clubbed dual-model AI (**GLM-5.3 Flash** by Zhipu + **Kimi K3** by Moonshot) fus
 ## Quick Start
 ```bash
 npm install
-npx drizzle-kit push
-npm run build
-npm run start
+npm run dev          # http://localhost:3000  (binds all interfaces in dev)
 ```
+
+That's it — **no database required**. The studio runs fully in built-in simulation mode out of the box.
+
+Optional persistence (saved Projects / Analyses):
+```bash
+cp .env.example .env   # set DATABASE_URL to your PostgreSQL
+npm run db:push        # create tables from src/db/schema.ts
+npm run dev
+```
+
+Production:
+```bash
+npm run build
+npm run start          # serves on http://localhost:3000
+```
+
+## Scripts
+| Script | Purpose |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` / `npm run start` | Production build / serve |
+| `npm run lint` | ESLint (must stay at zero problems) |
+| `npm run typecheck` | TypeScript `--noEmit` |
+| `npm run db:push` | Push Drizzle schema to `DATABASE_URL` |
+| `npm run db:studio` | Drizzle Studio |
 
 ## Environment Variables (create `.env` locally — never commit `.env`)
 Copy `.env.example` to `.env` and fill in your values:
-- `DATABASE_URL` — PostgreSQL connection string
+- `DATABASE_URL` — *(optional)* PostgreSQL connection string; only used to persist saved projects/analyses. `/api/health` reports `not_configured` when unset instead of crashing.
 - `ZHIPU_API_KEY` — GLM API key (`glm-5.3-flash`) from BigModel / Z.AI
 - `GLM_BASE_URL` — `https://open.bigmodel.cn/api/paas/v4` (China) or `https://api.z.ai/api/paas/v4` (global)
 - `MOONSHOT_API_KEY` — Kimi API key (`kimi-k3`) from platform.kimi.ai / platform.moonshot.ai
@@ -29,6 +52,13 @@ Copy `.env.example` to `.env` and fill in your values:
 - `GITHUB_TOKEN` — (optional) GitHub token for one-click push from the website
 
 You can also enter GLM / Kimi API keys directly in the website's **AI Model Club → API Keys** panel (stored only in your browser session) without editing `.env`.
+
+## Deploy (Vercel / any Node host)
+1. Push this repo and import it — framework preset **Next.js**, build `npm run build`.
+2. Add the env vars above only if you want live AI calls / DB persistence; the site builds and runs without them.
+3. If you set `DATABASE_URL`, run `npm run db:push` once against that database.
+
+Health check: `GET /api/health` → `{ ok, db: "connected" | "not_configured" | "unreachable", checkedAt }`.
 
 ## Clubbed AI Architecture
 ```
@@ -45,4 +75,14 @@ Flash       |
   Aneean Fusion Lead (MoA synthesis)
         |
   Unified Antenna Report / Answer
+```
+
+## Project Layout
+```
+src/app/page.tsx                  Main studio (Analyzer / Designer / MATLAB / Anaconda / AI / GitHub / Projects)
+src/app/api/                      Route handlers (design, analyze, models, matlab, anaconda, github, health…)
+src/components/                   ModelClubPanel, GitHubPanel, AnalyzerReport, CSTFigures, charts
+src/lib/                          antenna physics, dualModels (MoA), matlabStyle, githubPush, clientTypes
+src/db/                           Optional Drizzle/PostgreSQL (lazy — never blocks build or boot)
+public/favicon.svg                Antenna favicon
 ```

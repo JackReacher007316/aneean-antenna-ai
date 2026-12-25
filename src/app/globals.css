@@ -54,3 +54,13 @@ select:focus, input:focus, textarea:focus { border-color: #22d3ee !important; bo
 .fade-up { animation: fadeUp .5s ease both; }
 @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
 .blink { animation: blink 1s infinite; }
+
+/* Hide the tab-strip scrollbar while keeping it scrollable */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Perfect grid alignment: chart/table columns must never blow out their
+   grid track (min-content sizing) and cause horizontal page scroll. */
+main .grid > * { min-width: 0; }
+
+::selection { background: rgba(34, 211, 238, 0.35); }
