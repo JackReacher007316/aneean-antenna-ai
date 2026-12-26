@@ -29,6 +29,7 @@ export interface ClubbedResponse {
 const CK_GLM = "glm_key";
 const CK_KIMI = "kimi_key";
 const CK_OR = "openrouter_key";
+const CK_GOOGLE = "google_key";
 
 export async function getKeys() {
   const store = await cookies();
@@ -42,20 +43,27 @@ export async function getKeys() {
     "";
   const kimiKey = store.get(CK_KIMI)?.value || env.MOONSHOT_API_KEY || env.KIMI_API_KEY || "";
   const orKey = store.get(CK_OR)?.value || env.OPENROUTER_API_KEY || env.OPENROUTER_KEY || "";
+  const googleKey = store.get(CK_GOOGLE)?.value || env.GOOGLE_API_KEY || env.GEMINI_API_KEY || "";
+  const googleModel = (env.GEMINI_MODEL || "gemini-2.5-flash").trim();
   const glmFromEnv = !store.get(CK_GLM)?.value && Boolean(glmKey);
   const kimiFromEnv = !store.get(CK_KIMI)?.value && Boolean(kimiKey);
+  const googleFromEnv = !store.get(CK_GOOGLE)?.value && Boolean(googleKey);
   return {
     glmKey,
     kimiKey,
     orKey,
+    googleKey,
+    googleModel,
     hasGlm: Boolean(glmKey) || Boolean(orKey),
     hasKimi: Boolean(kimiKey) || Boolean(orKey),
+    hasGoogle: Boolean(googleKey),
     glmFromEnv,
     kimiFromEnv,
+    googleFromEnv,
   };
 }
 
-export async function saveKeyCookies(glmKey?: string, kimiKey?: string, openrouterKey?: string) {
+export async function saveKeyCookies(glmKey?: string, kimiKey?: string, openrouterKey?: string, googleKey?: string) {
   const store = await cookies();
   const opts = {
     httpOnly: true,
@@ -79,10 +87,15 @@ export async function saveKeyCookies(glmKey?: string, kimiKey?: string, openrout
     if (v) store.set(CK_OR, v, opts);
     else store.delete(CK_OR);
   }
+  if (googleKey !== undefined) {
+    const v = googleKey.trim();
+    if (v) store.set(CK_GOOGLE, v, opts);
+    else store.delete(CK_GOOGLE);
+  }
 }
 
 export async function clearKeyCookies() {
-  await saveKeyCookies("", "", "");
+  await saveKeyCookies("", "", "", "");
 }
 
 /* ---------------- Generic OpenAI-compatible caller ---------------- */
@@ -268,6 +281,60 @@ const RF_SYSTEM_COMMON = `You are part of Ram Antenna Studio, a professional RF 
 Answer clearly and concretely. Use technical accuracy (dBi, dB, VSWR, λg, εr, tanδ, φ cuts, MoM/FIT).
 Keep answers structured with short bullet points or short paragraphs (150–300 words). Do not invent fake exact measurements; give engineering estimates and state assumptions.`;
 
+/* ---------------- Google AI Studio (Gemini) ---------------- */
+export async function callGemini(params: {
+  prompt: string;
+  system: string;
+  maxTokens?: number;
+}): Promise<Omit<ModelContribution, "role" | "label" | "model" | "provider">> {
+  const { googleKey, googleModel } = await getKeys();
+  if (!googleKey)
+    throw new Error("Add a Google AI Studio API key first (AI Models panel, or GOOGLE_API_KEY in .env).");
+  const t0 = Date.now();
+  const models = [googleModel, "gemini-2.5-flash"].filter((m, i, a) => a.indexOf(m) === i);
+  let lastErr = "";
+  for (let i = 0; i < models.length; i++) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(models[i])}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": googleKey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: params.system }] },
+            contents: [{ role: "user", parts: [{ text: params.prompt }] }],
+            generationConfig: { temperature: 0.3, maxOutputTokens: params.maxTokens || 1800 },
+          }),
+          signal: AbortSignal.timeout(45000),
+          cache: "no-store",
+        },
+      );
+      const raw = await res.text();
+      let data: any = null;
+      try { data = JSON.parse(raw); } catch {}
+      if (!res.ok) {
+        const msg = data?.error?.message || raw.slice(0, 300);
+        throw new Error(`${res.status}: ${String(msg).slice(0, 300)}`);
+      }
+      const parts = (data?.candidates?.[0]?.content?.parts || []) as { text?: string }[];
+      const text = parts.map((p) => p.text || "").join("\n").trim();
+      if (!text) throw new Error("Gemini returned empty content");
+      return {
+        text,
+        latencyMs: Date.now() - t0,
+        tokens: data?.usageMetadata?.totalTokenCount ?? null,
+        live: true,
+        endpoint: "Google AI Studio (Gemini)",
+        note: `${models[i]} • ${Date.now() - t0} ms`,
+      };
+    } catch (e) {
+      lastErr = e instanceof Error ? e.message : String(e);
+      if (!/404|not found|not supported/i.test(lastErr) || i === models.length - 1) break;
+    }
+  }
+  throw new Error(lastErr || "Gemini request failed");
+}
+
 export async function runClubbedChat(params: {
   mode: ModelMode;
   message: string;
@@ -281,6 +348,7 @@ export async function runClubbedChat(params: {
 
   const models: ModelContribution[] = [];
   const tasks: Promise<void>[] = [];
+  const serverKeys = await getKeys();
 
   // Run models in parallel for clubbed mode — fast & both perspectives preserved
   if (mode === "club" || mode === "glm") {
@@ -361,10 +429,46 @@ export async function runClubbedChat(params: {
     );
   }
 
+  if (mode === "club" && serverKeys.hasGoogle) {
+    tasks.push(
+      (async () => {
+        try {
+          const r = await callGemini({
+            system:
+              system +
+              "\nYou are Gemini (Google AI Studio) — fast synthesis specialist. Verify the quantitative claims, rank the three most important design actions, and keep the answer concise (150 words max).",
+            prompt: message,
+            maxTokens: 1200,
+          });
+          models.push({
+            ...r,
+            model: serverKeys.googleModel,
+            label: "Gemini · AI Studio",
+            provider: "Google AI Studio",
+            role: "Fast Synthesis & Number Check",
+          });
+        } catch (e) {
+          models.push({
+            model: serverKeys.googleModel,
+            label: "Gemini · AI Studio",
+            provider: "Google AI Studio",
+            role: "Fast Synthesis & Number Check",
+            text: "",
+            latencyMs: Date.now() - tAll,
+            tokens: null,
+            live: false,
+            note: `Gemini unavailable (${(e instanceof Error ? e.message : String(e)).slice(0, 90)})`,
+          });
+        }
+      })(),
+    );
+  }
+
   await Promise.all(tasks);
 
-  // Order models nicely (GLM first when both)
-  models.sort((a, b) => (a.model === b.model ? 0 : a.model === "glm-5.3-flash" ? -1 : 1));
+  // Order models nicely (GLM first, Gemini last)
+  const rank = (m: string) => (m === "glm-5.3-flash" ? 0 : m === "kimi-k3" ? 1 : 2);
+  models.sort((a, b) => rank(a.model) - rank(b.model));
 
   let reply = "";
   let synthesisLive = false;
@@ -376,49 +480,33 @@ export async function runClubbedChat(params: {
   } else if (responses.length === 1) {
     reply = responses[0].text;
   } else {
-    // Synthesis step: merge GLM + Kimi into one polished answer via whichever model is live & fast
-    const glmM = models.find((m) => m.model === "glm-5.3-flash")!;
-    const kimiM = models.find((m) => m.model === "kimi-k3")!;
+    // Synthesis step: merge all live answers into one polished answer
+    const answersBlock = responses
+      .map((m, i) => `Answer ${String.fromCharCode(65 + i)} (from ${m.label}):\n${m.text}`)
+      .join("\n\n");
     const mergePrompt = `Question: "${message}"
 
-Answer A (from GLM-5.3-Flash):
-${glmM.text}
+${answersBlock}
 
-Answer B (from Kimi K3):
-${kimiM.text}
-
-Combine both answers into ONE coherent, non-repetitive expert answer (200–280 words max). Merge overlapping points, resolve any conflicts using physics (prefer Kimi on deep physics, GLM on geometry), and keep it readable. Return ONLY the merged answer text.`;
-    // Try synthesis on a live model (prefer GLM low effort = fast)
+Combine these answers into ONE coherent, non-repetitive expert answer (200–280 words max). Merge overlapping points, resolve any conflicts using physics (prefer Kimi on deep physics, GLM on geometry, Gemini on fast number-checks), and keep it readable. Return ONLY the merged answer text.`;
     const liveSys =
-      "You are the synthesis engine of Ram Antenna Studio. Merge two model answers into one clean answer.";
+      "You are the synthesis engine of Ram Antenna Studio. Merge model answers into one clean answer.";
     const synthOpts = { prompt: mergePrompt, system: liveSys, maxTokens: 1200 };
-    const preferGLM = glmM.live || !kimiM.live;
+    const glmM = models.find((m) => m.model === "glm-5.3-flash");
+    const kimiM = models.find((m) => m.model === "kimi-k3");
+    const geminiLive = responses.some((m) => m.provider === "Google AI Studio");
+    const order = glmM?.live ? ["glm", "kimi", "gemini"] : kimiM?.live ? ["kimi", "glm", "gemini"] : ["gemini", "glm", "kimi"];
     let merged = "";
-    try {
-      if (preferGLM) {
-        merged = (await callGLM(synthOpts)).text;
-      } else {
-        merged = (await callKimi({ ...synthOpts, highEffort: false })).text;
-      }
-      synthesisLive = true;
-    } catch {
+    for (const which of order) {
+      if (merged) break;
       try {
-        if (preferGLM) {
-          merged = (await callKimi({ ...synthOpts, highEffort: false })).text;
-        } else {
-          merged = (await callGLM(synthOpts)).text;
-        }
-        synthesisLive = true;
-      } catch {
-        merged = "";
-      }
+        if (which === "glm" && glmM?.live) merged = (await callGLM(synthOpts)).text;
+        else if (which === "kimi" && kimiM?.live) merged = (await callKimi({ ...synthOpts, highEffort: false })).text;
+        else if (which === "gemini" && geminiLive) merged = (await callGemini(synthOpts)).text;
+        if (merged) synthesisLive = true;
+      } catch {}
     }
-    if (merged) {
-      reply = merged;
-    } else {
-      // Club both sections cleanly (works even in built-in mode!)
-      reply = mode === "club" ? `${kimiM.text}\n\n${glmM.text}` : models.map((m) => m.text).join("\n\n");
-    }
+    reply = merged || responses.map((m) => m.text).join("\n\n");
   }
 
   return {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGLM, callKimi, clearKeyCookies, getKeys, saveKeyCookies, runClubbedChat } from "@/lib/models";
+import { callGLM, callGemini, callKimi, clearKeyCookies, getKeys, saveKeyCookies, runClubbedChat } from "@/lib/models";
 
 export const dynamic = "force-dynamic";
 
@@ -8,8 +8,9 @@ export async function GET() {
   return NextResponse.json({
     glm: { hasKey: Boolean(k.glmKey), fromEnv: k.glmFromEnv, orKeyAvailable: Boolean(k.orKey) },
     kimi: { hasKey: Boolean(k.kimiKey), fromEnv: k.kimiFromEnv, orKeyAvailable: Boolean(k.orKey) },
+    google: { hasKey: Boolean(k.googleKey), fromEnv: k.googleFromEnv, model: k.googleModel },
     openrouter: { hasKey: Boolean(k.orKey) },
-    liveReady: k.hasGlm || k.hasKimi,
+    liveReady: k.hasGlm || k.hasKimi || k.hasGoogle,
   });
 }
 
@@ -18,10 +19,10 @@ export async function POST(req: NextRequest) {
   const { action } = body as { action?: string };
 
   if (action === "saveKeys") {
-    const { glmKey, kimiKey, openrouterKey } = body as { glmKey?: string; kimiKey?: string; openrouterKey?: string };
-    await saveKeyCookies(glmKey, kimiKey, openrouterKey);
+    const { glmKey, kimiKey, openrouterKey, googleKey } = body as { glmKey?: string; kimiKey?: string; openrouterKey?: string; googleKey?: string };
+    await saveKeyCookies(glmKey, kimiKey, openrouterKey, googleKey);
     const k = await getKeys();
-    return NextResponse.json({ ok: true, glmConnected: k.hasGlm, kimiConnected: k.hasKimi });
+    return NextResponse.json({ ok: true, glmConnected: k.hasGlm, kimiConnected: k.hasKimi, googleConnected: k.hasGoogle });
   }
 
   if (action === "clearKeys") {
@@ -45,6 +46,12 @@ export async function POST(req: NextRequest) {
         if (key && key !== prev.kimiKey) await saveKeyCookies(undefined, key, undefined);
         const r = await callKimi({ system: "Reply with exactly: KIMI_OK", prompt: "Ping test. Reply KIMI_OK", maxTokens: 40 });
         return NextResponse.json({ ok: true, model: "kimi-k3", latencyMs: r.latencyMs, sample: r.text.slice(0, 80), tokens: r.tokens, live: true });
+      }
+      if (which === "google") {
+        const prev = await getKeys();
+        if (key && key !== prev.googleKey) await saveKeyCookies(undefined, undefined, undefined, key);
+        const r = await callGemini({ system: "Reply with exactly: GEMINI_OK", prompt: "Ping test. Reply GEMINI_OK", maxTokens: 40 });
+        return NextResponse.json({ ok: true, model: prev.googleModel, latencyMs: r.latencyMs, sample: r.text.slice(0, 80), tokens: r.tokens, live: true });
       }
       return NextResponse.json({ error: "Unknown model target" }, { status: 400 });
     } catch (e) {

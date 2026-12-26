@@ -112,7 +112,7 @@ export function WorkspaceBar({
             <Image priority unoptimized alt="" src="ram.svg" width={36} height={36} />
             <span className="wordmark-name">Ram Antenna</span>
             <span className="wordmark-aps">AP-S</span>
-            <span className="build-tag">v2.7</span>
+            <span className="build-tag">v2.8</span>
           </button>
           <nav className="nav-links" aria-label="Main navigation">
             {links}

@@ -154,7 +154,8 @@ export function classifyIntent(messageRaw: string): AiIntent {
   const typeHint = ANTENNA_HINTS.find((x) => x.re.test(m));
   const subHint = SUBSTRATE_HINTS.find((x) => x.re.test(m));
   const fMatch = m.match(/(\d+(?:\.\d+)?)\s*(ghz|gHz)/) || messageRaw.match(/(\d+(?:\.\d+)?)\s*giga/i);
-  const freq = fMatch ? Number(fMatch[1]) : undefined;
+  const mhzMatch = !fMatch ? m.match(/(\d+(?:\.\d+)?)\s*mhz/) : null;
+  const freq = fMatch ? Number(fMatch[1]) : mhzMatch ? Number(mhzMatch[1]) / 1000 : undefined;
   const goalHint = GOAL_HINTS.find((x) => x.re.test(m));
 
   if (
@@ -203,7 +204,7 @@ export function classifyIntent(messageRaw: string): AiIntent {
     intent.substrate = subHint.name;
     intent.confidence = Math.min(0.99, (intent.confidence || 0.5) + 0.06);
   }
-  if (fMatch) {
+  if (fMatch || mhzMatch) {
     intent.frequencyGhz = freq;
     intent.confidence = Math.min(0.99, (intent.confidence || 0.5) + 0.07);
   }
@@ -493,7 +494,7 @@ const KB: { keys: string[]; a: string }[] = [
   },
   {
     keys: ["glm", "kimi", "api key", "free ai", "no api", "zero api"],
-    a: "You do NOT need API keys to run the Ram Antenna Core AI — the deep local engine sorts your workspace, answers physics questions and operates the website. GLM-5.3-Flash + Kimi K3 are optional cloud boosters: paste Z.ai/Moonshot keys (or one OpenRouter key) in AI Models for their larger external LLMs.",
+    a: "You do NOT need API keys to run the Ram Antenna Core AI — the deep local engine sorts your workspace, answers physics questions and operates the website. GLM-5.3-Flash + Kimi K3 + Gemini (Google AI Studio) are optional cloud boosters: paste Z.ai / Moonshot / Google keys (or one OpenRouter key for GLM+Kimi) in AI Models for larger external LLMs. Ask me 'how to connect gemini' for the Google AI Studio steps.",
   },
   {
     keys: ["cross", "dual polar", "4.8 ghz", "4.8g", "reference"],
@@ -502,6 +503,61 @@ const KB: { keys: string[]; a: string }[] = [
   {
     keys: ["antenna selection", "which antenna", "best antenna for", "topology"],
     a: "Topology by goal: high gain → Yagi/Horn; ultra-wideband → Spiral/Vivaldi; low-profile wireless → Rectangular Patch; circular polarization → Cross/Circular patch; mmWave → Patch on RO4003C; wearable → Monopole/IFA. I recommend the best type, substrate and feed in one click — ask me e.g. 'design Yagi for high gain at 5.8 GHz'.",
+  },  {
+    keys: ["gemini", "google ai studio", "ai studio", "google key", "aistudio", "connect google"],
+    a: "Connect Google Gemini (AI Studio) in 4 steps: (1) open aistudio.google.com/app/apikey and create a free API key (starts with AIza…), (2) in Ram Antenna open AI Models → paste it in the 'Google AI Studio · Gemini' field → Save keys, (3) press Test connection on the Gemini card — a live ping must answer GEMINI_OK, (4) in the AI Assistant dock pick the engine 'Gemini · AI Studio'. Default model is gemini-2.5-flash (override with GEMINI_MODEL env). On the hosted site your key stays in this browser's localStorage and calls Google directly; on a local server it is saved as an httpOnly cookie, or use GOOGLE_API_KEY / GEMINI_API_KEY in .env. Only your prompt + current RF parameters are sent — never your solver files or pairing codes. Ram Antenna Core keeps working fully offline with no key at all.",
+  },
+  {
+    keys: ["measuring parameters", "all parameters", "parameters list", "explain parameters", "parameter list"],
+    a: "Ram Antenna measuring parameters, all live from your current design: Resonant frequency (GHz) — where S11 is minimum; Min S11 (dB) — deepest match, −10 dB = 90% power delivered; VSWR (:1) — standing-wave severity, <1.5 excellent; −10 dB bandwidth in GHz, MHz AND % ((f2−f1)/f0×100); Gain (dBi) — directivity minus losses; Directivity (dBi) — pattern concentration only; Efficiency (%) — radiated ÷ accepted power; Realized gain — gain minus mismatch loss; Beamwidth/HPBW (°) — angle between −3 dB points; Front-to-back ratio (dB) — forward lobe vs rear lobe; Patch W / L / Leff / ΔL (mm) — TLM width, length, effective length and fringing extension; εeff — effective permittivity seen by the wave; λ0 free-space wavelength vs λG guided wavelength; Smith Γ (rho) — reflection coefficient magnitude/phase at the feed. Analyzer shows the same set measured from your Touchstone/CSV sweep.",
+  },
+  {
+    keys: ["leff", "effective length", "lambda0", "lambda g", "guided wavelength", "free space wavelength", "fringing"],
+    a: "Wavelengths & fringing: λ0 = c/f (at 2.4 GHz ≈125 mm, at 4.8 GHz ≈62.5 mm, mm-correct: 300/f_GHz). λG = λ0/√εeff — the wave inside the substrate is shorter, so the patch resonates near L ≈ λG/2. Fringing at the patch edges makes it look electrically longer: Leff = L + 2ΔL, ΔL = 0.412h·((εeff+0.3)(W/h+0.264))/((εeff−0.258)(W/h+0.8)). εeff sits between 1 and εr: εeff = (εr+1)/2 + (εr−1)/2·(1+12h/W)^−0.5 — wider patch (W/h↑) pushes εeff toward εr.",
+  },
+  {
+    keys: ["inset feed", "feed point", "coax probe", "probe feed", "aperture coupled", "cpw feed", "edge feed", "feed types", "feeding method"],
+    a: "Feed choice: Inset microstrip — cheap, planar, tune impedance by moving the notch depth (0.5–1 mm steps), watch for spurious feed radiation. Coaxial probe — precise 50 Ω, best for cross/dual-pol references, but probe inductance detunes thick substrates. Edge microstrip — simple, needs λ/4 transformer on high-εr. Aperture-coupled — feed isolated below ground, widest band + low spurious, needs multilayer alignment. CPW — ground and line on same layer, easy shunt devices, good for mmWave/UWB. Rule: pick inset/CPW ≤6 GHz planar work; probe for dual feeds; aperture when bandwidth >15% matters more than fabrication layers.",
+  },
+  {
+    keys: ["increase bandwidth", "more bandwidth", "broader band", "u-slot", "slot loading", "parasitic patch", "stacked patch", "bandwidth kaise"],
+    a: "To widen −10 dB bandwidth (in order of effort): 1) thicker substrate h (BW ∝ h/λ0·1/√εr) — retune length after; 2) lower εr (F4BME220 εr 2.2 beats FR4 4.4); 3) U-slot or E-shaped slot in the patch — adds a second nearby resonance, 20–50% BW possible; 4) stacked parasitic patch on a foam/air gap — coupled resonators; 5) aperture coupling + thicker top layer. Verify against the FULL band edges, not just center S11, and accept the trade: wider usually costs peak gain or pattern stability. FR4 stays narrow (~2–4%) no matter the trick — loss caps it.",
+  },
+  {
+    keys: ["impedance matching", "smith chart", "reflection coefficient", "gamma", "match my antenna", "match the antenna"],
+    a: "Impedance matching on Smith chart: Γ = (Z−50)/(Z+50); S11 = 20·log₁₀|Γ|. Move along constant-frequency arcs with line length, along constant-|Γ| circles with added reactance. Practical ladder: (1) shift inset feed depth 0.5–1 mm toward center = higher R; (2) trim patch length ±2% to center the loop; (3) add λ/4 transformer Zt = √(50·RL) when R is purely real but ≠50; (4) L-network (series C + shunt L, or vice versa) for reactive Z. Goal S11 ≤ −15 dB at f0 and ≤ −10 dB at both band edges. A deep single-point dip with poor edges = wrong h/εr, not a feed problem.",
+  },
+  {
+    keys: ["polarization", "polarisation", "axial ratio", "circular polarization", "linear polarization", "cross polarization", "xpol"],
+    a: "Polarization: Linear = E-field in one axis (patch broadside, dipole). Circular = two orthogonal linear components 90° out of phase with equal amplitude — axial ratio <3 dB counts as CP. CP patch tricks: corner-truncated square patch, diagonal slot, or two orthogonal feeds + 90° hybrid (your dual-pol cross reference uses the last method, both ports 50 Ω). Cross-pol discrimination: unwanted orthogonal polarization should sit ≥15 dB below co-pol in the main beam. CP costs ~3 dB vs a matched linear antenna but removes alignment sensitivity — worth it for satellite/GNSS/RFID rotations.",
+  },
+  {
+    keys: ["phased array", "array factor", "link budget", "friis", "path loss", "array gain"],
+    a: "Arrays & link budget: N-element array gain ≈ element gain + 10·log₁₀N dBi (uniform, no mutual-coupling loss); spacing ≈λ/2 avoids grating lobes, λ/4 too tight (coupling). Beam bends by phase Δφ = (2π/λ)·d·sinθ between neighbours. Friis: Pr = Pt + Gt + Gr − 20·log₁₀(4πR/λ) (dB) — double the distance = −6 dB. FSPL at 2.4 GHz, 100 m ≈ 80 dB; at 5.8 GHz ≈ 87.6 dB. Budget rule: require ≥10 dB fade margin above receiver sensitivity before blaming the antenna.",
+  },
+  {
+    keys: ["ground plane size", "finite ground", "ground plane effect", "bigger ground", "ground plane"],
+    a: "Ground plane: infinite ground = ideal textbook pattern; finite ground is what you fabricate. Keep ≥λ/4 (preferably λ/2) extension beyond the patch on all sides or the pattern tilts, back-lobe grows and gain drops 1–3 dB. Too-small ground also detunes resonance (effective εeff shifts). For monopoles the ground IS half the antenna — quarter-wave radials restore the missing half-image. Your 90×90 mm reference ground at 4.8 GHz (λ0≈62.5 mm) is ≈1.44λ — safely 'large'. Test sensitivity: shrink ground in Designer and watch S11/gain move; if it barely changes, you are in the large-ground regime.",
+  },
+  {
+    keys: ["improve efficiency", "low efficiency", "dielectric loss", "conductor loss", "surface wave", "loss tangent", "radiation efficiency"],
+    a: "Where efficiency goes: dielectric loss ∝ tanδ (FR4 tanδ≈0.02 kills η to 60–75% at 5 GHz; F4BME220/RO5880 tanδ≈0.0007–0.001 keeps η >90%); conductor loss rises with frequency & copper roughness (use smooth/rolled copper at mmWave); surface waves trap power in thick high-εr substrates — thin h or low εr suppresses them; mismatch loss is NOT radiation efficiency (S11 −20 dB still wastes only 1%). Fix order: substrate tanδ → thickness/surface-wave → feed mismatch → copper finish. Efficiency = gain/directivity in linear terms: η(%) = 100×10^((G−D)/10).",
+  },
+  {
+    keys: ["28 ghz", "39 ghz", "5g antenna", "mmwave design", "millimeter wave", "77 ghz"],
+    a: "mmWave (24–40 GHz) rules: λ0 at 28 GHz ≈10.7 mm — a patch is ~3×2 mm, so etching tolerance ±0.05 mm shifts resonance noticeably; use Rogers RO4003C/RO4350B or RO5880, h 0.4–0.8 mm, thin smooth copper. h must stay ≲λ0/10·(1/√εr) or surface waves eat efficiency. Feed losses climb fast — CPW or grounded CPW beats long microstrip. Per-element gain 5.5–8 dBi; arrays (4×4) reach 15–18 dBi for 5G CPE/backhaul. Measure with a VNA + on-wafer/probe station; a handheld spectrum analyzer alone cannot give true S11.",
+  },
+  {
+    keys: ["export from cst", "1d s-parameters", "ascii export", "touchstone export", "cst export"],
+    a: "Getting real numbers OUT of CST into Ram Analyzer: in CST open the 1D Results → S-Parameters → right-click the S1,1 curve → Export / Plot Data → choose ASCII (complex or dB) or Touchstone (.s1p). Upload that .csv/.txt/.s1p file in Analyzer and it plots the measured curve with min-S11, VSWR and −10 dB bandwidth (GHz/MHz/%) computed — the same precision as a VNA file. The .cst project file itself is binary and cannot be parsed in a browser, so export the 1D curve (or use the desktop bridge 'Open in CST Studio' to run the project and return solver traces).",
+  },
+  {
+    keys: ["matlab version", "which matlab", "r2024", "r2025", "matlab r20", "older matlab"],
+    a: "Bridge MATLAB support: any installed MATLAB from R2011a through R2025b works — the bridge launches your local installation (MATLAB_EXE env var overrides the path) in five connect modes from full GUI to headless batch. Version differences that matter: R2020+ needed for some Antenna Toolbox functions; older releases run our starter scripts fine but may lack newer plotting. The website auto-detects the version at connect time and tells you which mode it used — no version setting to configure in the browser.",
+  },
+  {
+    keys: ["resonant frequency", "tune resonance", "shift frequency", "frequency shift", "trim length", "retune"],
+    a: "Tuning resonance: f0 ∝ 1/(L·√εeff). Lengthen patch 1% → f0 drops ≈1%. Standard loop: change ONE variable — patch length for frequency, inset depth for impedance, substrate h/εr for bandwidth — then re-read min-S11 frequency (parabolic interpolation in Analyzer gives sub-sweep-point precision). Fabrication reality: etching −0.1 mm on a 30 mm patch shifts f0 ≈ +0.3%; connector solder and nearby metal can pull another 1–3%. Aim the model 1–2% high if you consistently measure low; never chase a single decimal place without a sweep.",
   },
 ];
 
@@ -509,7 +565,9 @@ function matchKB(message: string): string | null {
   const m = message.toLowerCase();
   let best: { hits: number; a: string } | null = null;
   for (const item of KB) {
-    const hits = item.keys.reduce((n, k) => n + (m.includes(k) ? 1 : 0), 0);
+    // Weighted by key length: specific multi-word keys ("measuring parameters")
+    // beat accidental 2-letter substring hits ("er" inside "parameters").
+    const hits = item.keys.reduce((n, k) => n + (m.includes(k) ? k.length : 0), 0);
     if (hits > 0 && (!best || hits > best.hits)) best = { hits, a: item.a };
   }
   return best?.a ?? null;
@@ -809,7 +867,7 @@ export function runAiCore(messageRaw: string, ctx: WorkspaceSnapshot = {}): AiCo
       actions.push({ type: "open-organizer", label: "Open AI Organizer", tab: "organizer" });
       return {
         reply:
-          "I'm Ram Antenna Core — the full-time built-in AI engine. I: (1) classify, recommend and diagnose antenna types & substrates, (2) sort uploads/projects into the Organizer, (3) operate the website with one-click actions, (4) remember what you use (frequency, type), (5) guide real MATLAB + CST through the desktop bridge. No key is needed for Core. GPT-6.3 Astra Max, GLM and Kimi are optional cloud connections.",
+          "I'm Ram Antenna Core — the full-time built-in AI engine. I: (1) classify, recommend and diagnose antenna types & substrates, (2) sort uploads/projects into the Organizer, (3) operate the website with one-click actions, (4) remember what you use (frequency, type), (5) guide real MATLAB + CST through the desktop bridge, (6) explain every measuring parameter (gain, S11, VSWR, bandwidth, εeff, λG…) and how to connect Gemini. No key is needed for Core. GPT-6.3 Astra Max, GLM, Kimi and Gemini (Google AI Studio) are optional cloud connections.",
         actions,
         chips,
         remember,
@@ -825,7 +883,7 @@ export function runAiCore(messageRaw: string, ctx: WorkspaceSnapshot = {}): AiCo
       }
       actions.push({ type: "sort-now", label: "Sort my workspace" });
       return {
-        reply: `I'm your full-time Ram Antenna Core AI — always on, zero keys. I can sort your antenna files/projects, explain S11/gain/patterns, recommend topology/substrate/feed per goal, and guide MATLAB + CST on your own PC. Try: “design Yagi for high gain at 5.8 GHz”, “sort my workspace”, or “explain directivity vs realized gain”.`,
+        reply: `I'm your full-time Ram Antenna Core AI — always on, zero keys. I can sort your antenna files/projects, explain S11/gain/patterns and every measuring parameter, recommend topology/substrate/feed per goal, guide MATLAB + CST on your own PC, and connect Google Gemini when you want a cloud brain. Try: “design Yagi for high gain at 5.8 GHz”, “explain all measuring parameters”, or “how to connect gemini”.`,
         actions,
         chips,
         remember,

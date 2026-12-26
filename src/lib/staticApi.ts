@@ -14,14 +14,17 @@
  *   keys the user entered in the UI (nothing is proxied).
  */
 import {
+  aiReply,
   simulateDesign,
   type DesignInput,
 } from "./antenna";
 import {
+  callGemini,
   callGLM,
   callKimi,
   clubbedChat,
   pingBoth,
+  resolveKeys,
   type ModelKeys,
 } from "./dualModels";
 import { organizeWorkspace, runAiCore, type WorkspaceSnapshot } from "./aiCore";
@@ -62,8 +65,8 @@ const SYNC_TOKEN_KEY = "novaa_gh_sync_token";
 
 function readZipKeys(): ModelKeys {
   try {
-    const r = JSON.parse(localStorage.getItem(ZIP_KEYS_KEY) || "{}") as { glm?: string; kimi?: string };
-    return { glmKey: r.glm || "", kimiKey: r.kimi || "" };
+    const r = JSON.parse(localStorage.getItem(ZIP_KEYS_KEY) || "{}") as { glm?: string; kimi?: string; google?: string; googleModel?: string };
+    return { glmKey: r.glm || "", kimiKey: r.kimi || "", googleKey: r.google || "", googleModel: r.googleModel || "" };
   } catch {
     return {};
   }
@@ -98,8 +101,9 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
     return json({
       glm: { hasKey: Boolean(stored.glmKey), fromEnv: false, orKeyAvailable: false },
       kimi: { hasKey: Boolean(stored.kimiKey), fromEnv: false, orKeyAvailable: false },
+      google: { hasKey: Boolean(stored.googleKey), fromEnv: false },
       openrouter: { hasKey: false },
-      liveReady: Boolean(stored.glmKey || stored.kimiKey),
+      liveReady: Boolean(stored.glmKey || stored.kimiKey || stored.googleKey),
     });
   }
   const keys = extractKeys(body, headers);
@@ -111,28 +115,37 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
         JSON.stringify({
           glm: typeof body.glmKey === "string" && body.glmKey ? body.glmKey : prev.glmKey || "",
           kimi: typeof body.kimiKey === "string" && body.kimiKey ? body.kimiKey : prev.kimiKey || "",
+          google: typeof body.googleKey === "string" && body.googleKey ? body.googleKey : prev.googleKey || "",
+          googleModel: typeof body.googleModel === "string" && body.googleModel ? body.googleModel : prev.googleModel || "",
         })
       );
     } catch {}
     const saved = readZipKeys();
-    return json({ ok: true, glmConnected: Boolean(saved.glmKey), kimiConnected: Boolean(saved.kimiKey) });
+    return json({ ok: true, glmConnected: Boolean(saved.glmKey), kimiConnected: Boolean(saved.kimiKey), googleConnected: Boolean(saved.googleKey) });
   }
   if (action === "clearKeys") {
     try { localStorage.removeItem(ZIP_KEYS_KEY); } catch {}
     return json({ ok: true });
   }
   if (action === "verifyKey") {
-    const which = body.which === "kimi" ? "kimi" : "glm";
+    const which = body.which === "kimi" ? "kimi" : body.which === "google" ? "google" : "glm";
     const stored = readZipKeys();
-    const key = String(body.key || (which === "glm" ? stored.glmKey || "" : stored.kimiKey || ""));
-    const vkeys: ModelKeys = which === "glm" ? { glmKey: key } : { kimiKey: key };
-    const r = which === "glm"
-      ? await callGLM(vkeys, "Reply with exactly: GLM online.", "You are GLM-5.3 Flash inside Ram Antenna.", 25000)
-      : await callKimi(vkeys, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Ram Antenna.", undefined, 40000);
+    const key = String(
+      body.key ||
+        (which === "glm" ? stored.glmKey || "" : which === "kimi" ? stored.kimiKey || "" : stored.googleKey || ""),
+    );
+    const vkeys: ModelKeys =
+      which === "glm" ? { glmKey: key } : which === "kimi" ? { kimiKey: key } : { googleKey: key };
+    const r =
+      which === "glm"
+        ? await callGLM(vkeys, "Reply with exactly: GLM online.", "You are GLM-5.3 Flash inside Ram Antenna.", 25000)
+        : which === "kimi"
+          ? await callKimi(vkeys, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Ram Antenna.", undefined, 40000)
+          : await callGemini(vkeys, "Reply with exactly: GEMINI_OK", "You are Gemini inside Ram Antenna.", 25000);
     return json({
       ok: r.ok,
       live: r.ok,
-      model: which === "glm" ? "glm-5.3-flash" : "kimi-k3",
+      model: r.modelId,
       latencyMs: r.latencyMs,
       tokens: r.tokens ?? null,
       sample: r.text.slice(0, 60),
@@ -140,7 +153,7 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
     });
   }
   if (action === "test") {
-    return json({ results: await pingBoth(keys, body.target as "glm" | "kimi" | undefined) });
+    return json({ results: await pingBoth(keys, body.target as "glm" | "kimi" | "google" | undefined) });
   }
   if (action === "chat") {
     const out = await clubbedChat({
@@ -151,7 +164,7 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
     });
     const contribution = (r: (typeof out)["glm"]) => ({
       model: r.modelId,
-      label: r.provider === "Zhipu AI" ? "GLM-5.3 Flash" : "Kimi K3",
+      label: r.provider === "Zhipu AI" ? "GLM-5.3 Flash" : r.provider === "Google AI Studio" ? "Gemini · AI Studio" : "Kimi K3",
       provider: r.provider,
       role: "",
       text: r.text,
@@ -163,10 +176,10 @@ async function modelsHandle(body: AnyObj, headers: Headers): Promise<Response> {
     return json({
       reply: out.fusion,
       mode: out.mode === "glm-only" ? "glm" : out.mode === "kimi-only" ? "kimi" : "club",
-      live: Boolean(out.glm.ok || out.kimi.ok),
+      live: Boolean(out.glm.ok || out.kimi.ok || out.google?.ok),
       synthesisLive: out.fusionSource === "moa-llm",
       totalLatencyMs: out.totalLatencyMs,
-      models: [contribution(out.glm), contribution(out.kimi)],
+      models: [contribution(out.glm), contribution(out.kimi), ...(out.google ? [contribution(out.google)] : [])],
     });
   }
   if (action === "analyze") {
@@ -184,6 +197,8 @@ async function modelsChatHandle(body: AnyObj): Promise<Response> {
   const keys: ModelKeys = {
     glmKey: String(body.glmKey || stored.glmKey || ""),
     kimiKey: String(body.kimiKey || stored.kimiKey || ""),
+    googleKey: String(body.googleKey || stored.googleKey || ""),
+    googleModel: String(body.googleModel || stored.googleModel || ""),
   };
   const modeRaw = body.mode === "glm" ? "glm-only" : body.mode === "kimi" ? "kimi-only" : "clubbed";
   const out = await clubbedChat({
@@ -195,13 +210,14 @@ async function modelsChatHandle(body: AnyObj): Promise<Response> {
   return json({
     reply: out.fusion,
     mode: body.mode === "glm" || body.mode === "kimi" ? body.mode : "club",
-    live: out.glm.ok || out.kimi.ok,
+    live: out.glm.ok || out.kimi.ok || Boolean(out.google?.ok),
     synthesisLive: out.fusionSource === "moa-llm",
     consensus: out.glm.ok && out.kimi.ok ? 94 : undefined,
     totalLatencyMs: out.totalLatencyMs,
     models: [
       { model: out.glm.modelId || "glm-5.3-flash", label: "GLM-5.3 Flash", provider: "Zhipu AI", role: "RF physics & MATLAB", text: out.glm.text, latencyMs: out.glm.latencyMs, tokens: out.glm.tokens ?? null, live: out.glm.ok, note: out.glm.error },
       { model: out.kimi.modelId || "kimi-k3", label: "Kimi K3", provider: "Moonshot AI", role: "Vision & deep reasoning", text: out.kimi.text, latencyMs: out.kimi.latencyMs, tokens: out.kimi.tokens ?? null, live: out.kimi.ok, note: out.kimi.error },
+      ...(out.google ? [{ model: out.google.modelId, label: "Gemini · AI Studio", provider: "Google AI Studio", role: "Fast synthesis & number check", text: out.google.text, latencyMs: out.google.latencyMs, tokens: out.google.tokens ?? null, live: out.google.ok, note: out.google.error }] : []),
     ],
   });
 }
@@ -430,6 +446,62 @@ function astraHandle(method: string, body: AnyObj): Response {
   return json({ ok: false, error: "Astra cloud is unavailable on the static site. Use the built-in Ram Antenna Core AI." });
 }
 
+// ---------- Google AI Studio (Gemini) ----------
+const GEMINI_SYS =
+  "You are a senior RF/antenna engineer embedded in Ram Antenna. Give concrete, quantitative engineering answers with numbers in dB, dBi, GHz, mm and percentages. Be concise, structured with short bullet points or numbered steps, and never invent citations.";
+
+function geminiCtxLine(context: unknown): string {
+  const c = (context && typeof context === "object" ? context : {}) as Record<string, unknown>;
+  const num = (v: unknown, dflt: number) => (Number.isFinite(Number(v)) ? Number(v) : dflt);
+  return `Current antenna context: type=${String(c.type || "Patch")}, frequency=${num(c.freq, 2.4)} GHz, substrate=${String(c.substrate || "F4BME220")} (er=${num(c.er, 2.2)}, h=${num(c.h, 1.5)} mm), gain=${num(c.gain, 7)} dBi, S11=${num(c.s11, -22)} dB, VSWR=${num(c.vswr, 1.2)}, bandwidth=${num(c.bw, 0.1)} GHz, efficiency=${Math.round(num(c.eff, 0.9) * 100)}%.`;
+}
+
+async function geminiHandle(method: string, body: AnyObj): Promise<Response> {
+  const stored = readZipKeys();
+  const keys: ModelKeys = {
+    googleKey: String(body.googleKey || stored.googleKey || ""),
+    googleModel: String(body.googleModel || stored.googleModel || ""),
+  };
+  const action = String(body.action || (method === "GET" ? "status" : "chat"));
+  if (action === "status") {
+    const has = Boolean(resolveKeys(keys).googleKey);
+    return json({ configured: has, hasKey: has, model: resolveKeys(keys).googleModel });
+  }
+  if (action === "saveKey") {
+    try {
+      const prev = readZipKeys();
+      localStorage.setItem(
+        ZIP_KEYS_KEY,
+        JSON.stringify({
+          glm: prev.glmKey || "",
+          kimi: prev.kimiKey || "",
+          google: keys.googleKey || prev.googleKey || "",
+          googleModel: keys.googleModel || prev.googleModel || "",
+        }),
+      );
+    } catch {}
+    return json({ ok: true, googleConnected: Boolean(readZipKeys().googleKey) });
+  }
+  const message = String(body.message || "").trim();
+  if (!message) return json({ error: "message required" }, 400);
+  const c = (body.context || {}) as Record<string, unknown>;
+  const num = (v: unknown, dflt: number) => (Number.isFinite(Number(v)) ? Number(v) : dflt);
+  const r = await callGemini(keys, `${geminiCtxLine(c)}\n\nUser question: ${message}`, GEMINI_SYS);
+  if (r.ok) return json({ reply: r.text, live: true, model: r.modelId, latencyMs: r.latencyMs });
+  return json({
+    reply: aiReply(message, {
+      freq: num(c.freq, 2.4),
+      type: String(c.type || "Patch"),
+      gain: num(c.gain, 7),
+      s11: num(c.s11, -22),
+    }),
+    live: false,
+    model: r.modelId,
+    latencyMs: r.latencyMs,
+    error: r.error,
+  });
+}
+
 // ---------- router ----------
 async function handleApi(pathname: string, method: string, body: AnyObj, headers: Headers): Promise<Response | null> {
   if (pathname.endsWith("/api/health")) {
@@ -556,6 +628,7 @@ async function handleApi(pathname: string, method: string, body: AnyObj, headers
   if (pathname.endsWith("/api/cache/clear")) return cacheClearHandle(headers);
   if (pathname.endsWith("/api/download-kit")) return downloadKitHandle();
   if (pathname.endsWith("/api/models/astra")) return astraHandle(method, body);
+  if (pathname.endsWith("/api/models/gemini")) return geminiHandle(method, body);
   if (pathname.endsWith("/api/models")) return modelsHandle(body, headers);
   return null;
 }

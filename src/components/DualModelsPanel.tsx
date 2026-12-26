@@ -42,10 +42,18 @@ const providers = [
     url: "https://platform.moonshot.ai/console/api-keys",
     role: "Engineering guidance on field patterns, efficiency, matching and trade-offs.",
   },
+  {
+    key: "google",
+    name: "Gemini · AI Studio",
+    provider: "Google AI Studio",
+    url: "https://aistudio.google.com/app/apikey",
+    role: "Fast Gemini chat grounded in your live design parameters. Free-tier API key from Google AI Studio.",
+  },
 ] as const;
 interface Status {
   glm: { hasKey: boolean };
   kimi: { hasKey: boolean };
+  google?: { hasKey: boolean };
   openrouter: { hasKey: boolean };
 }
 async function action(payload: Record<string, unknown>) {
@@ -75,6 +83,7 @@ export function DualModelsPanel({
   const [state, setState] = useState<Status | null>(null);
   const [glm, setGlm] = useState("");
   const [kimi, setKimi] = useState("");
+  const [google, setGoogle] = useState("");
   const [router, setRouter] = useState("");
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -98,7 +107,8 @@ export function DualModelsPanel({
       });
     return () => ctrl.abort();
   }, []);
-  const configured = (k: "glm" | "kimi") => Boolean(state?.[k]?.hasKey || state?.openrouter?.hasKey);
+  const configured = (k: "glm" | "kimi" | "google") =>
+    k === "google" ? Boolean(state?.google?.hasKey) : Boolean(state?.[k]?.hasKey || state?.openrouter?.hasKey);
   async function submit(method: string, which?: string) {
     setBusy(which || method);
     setError("");
@@ -109,6 +119,7 @@ export function DualModelsPanel({
         which,
         glmKey: glm || undefined,
         kimiKey: kimi || undefined,
+        googleKey: google || undefined,
         openrouterKey: router || undefined,
         mode,
         message: prompt,
@@ -126,6 +137,7 @@ export function DualModelsPanel({
       setVerified([]);
       setGlm("");
       setKimi("");
+      setGoogle("");
       setRouter("");
       await getState();
       setNotice(
@@ -216,6 +228,16 @@ export function DualModelsPanel({
               />
             </label>
             <label>
+              <span>Google AI Studio · Gemini</span>
+              <input
+                type="password"
+                value={google}
+                autoComplete="off"
+                placeholder={state?.google?.hasKey ? "Key saved" : "Google AI Studio API key (AIza…)"}
+                onChange={(e) => setGoogle(e.target.value)}
+              />
+            </label>
+            <label>
               <span>OpenRouter · for GLM and Kimi</span>
               <input
                 type="password"
@@ -235,7 +257,7 @@ export function DualModelsPanel({
               </button>
               <button
                 className="btn accent"
-                disabled={Boolean(busy) || !(glm || kimi || router)}
+                disabled={Boolean(busy) || !(glm || kimi || router || google)}
                 onClick={() => submit("saveKeys")}
               >
                 <Check />

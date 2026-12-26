@@ -104,6 +104,7 @@ export default function Home() {
   const [assistant, setAssistant] = useState(false);
   const [engine, setEngine] = useState<Engine>("core");
   const [astra, setAstra] = useState(false);
+  const [gemini, setGemini] = useState(false);
   useEffect(() => {
     const ctrl = new AbortController();
     fetch("/api/models/astra", { signal: ctrl.signal, cache: "no-store" })
@@ -113,6 +114,16 @@ export default function Home() {
           setAstra(true);
           setEngine((prev) => (prev === "core" ? "astra" : prev));
         }
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, []);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch("/api/models/gemini", { signal: ctrl.signal, cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!ctrl.signal.aborted && data.configured) setGemini(true);
       })
       .catch(() => {});
     return () => ctrl.abort();
@@ -697,7 +708,7 @@ export default function Home() {
         )}
         {tab === "models" && (
           <DualModelsPanel
-            mode={engine === "core" || engine === "astra" ? "club" : engine}
+            mode={engine === "core" || engine === "astra" || engine === "gemini" ? "club" : engine}
             astra={astra}
             useAstra={() => {
               setEngine("astra");
@@ -783,6 +794,7 @@ export default function Home() {
         onAction={handleAiAction}
         engine={engine}
         astra={astra}
+        gemini={gemini}
         setEngine={setEngine}
       />
       {modal && (

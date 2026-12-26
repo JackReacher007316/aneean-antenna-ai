@@ -1,6 +1,6 @@
 // Cache storage is scoped by the browser to the current site's origin. Saved
 // designs, accounts, settings and source files are not cache entries.
-const RELEASE = "direct-link-5";
+const RELEASE = "direct-link-6";
 const VERSION_KEY = "novaa-release";
 const temporaryName =
   /^(?:novaa|aneean)[.:_-](?:(?:[a-z0-9]+[.:_-])*cache|cached|temp|preview-cache)(?:$|[.:_-])/i;

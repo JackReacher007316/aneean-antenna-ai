@@ -29,8 +29,9 @@ const engines = {
   club: "GLM + Kimi",
   glm: "GLM-5.3-Flash",
   kimi: "Kimi K3",
+  gemini: "Gemini · AI Studio",
 };
-export type Engine = ModelMode | "core" | "astra";
+export type Engine = ModelMode | "core" | "astra" | "gemini";
 interface DockProps {
   open: boolean;
   close: () => void;
@@ -41,6 +42,7 @@ interface DockProps {
   engine: Engine;
   setEngine: (e: Engine) => void;
   astra: boolean;
+  gemini: boolean;
 }
 export function AiDock({
   open,
@@ -52,12 +54,13 @@ export function AiDock({
   engine,
   setEngine,
   astra,
+  gemini,
 }: DockProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [query, setQuery] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [pendingEngine, setPendingEngine] = useState<Engine>("core");
-  const unavailable = engine === "astra" && !astra;
+  const unavailable = (engine === "astra" && !astra) || (engine === "gemini" && !gemini);
   const configure = () => act({ type: "navigate", tab: "models", label: "AI models" });
   const ref = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLInputElement>(null),
@@ -99,7 +102,13 @@ export function AiDock({
         eff: result.efficiency,
       };
       const response = await fetch(
-        local ? "/api/ai-core" : engine === "astra" ? "/api/models/astra" : "/api/models/chat",
+        local
+          ? "/api/ai-core"
+          : engine === "astra"
+            ? "/api/models/astra"
+            : engine === "gemini"
+              ? "/api/models/gemini"
+              : "/api/models/chat",
         {
           cache: "no-store",
           method: "POST",
@@ -121,7 +130,11 @@ export function AiDock({
         ? engines.core
         : engine === "astra"
           ? engines.astra
-          : data.live
+          : engine === "gemini"
+            ? data.live
+              ? engines.gemini
+              : "Local guidance · Gemini unavailable"
+            : data.live
             ? data.models
                 .filter((m: { live: boolean }) => m.live)
                 .map((m: { label: string }) => m.label)
@@ -227,7 +240,9 @@ export function AiDock({
           <p className="waiting">
             {pendingEngine === "astra"
               ? "Astra is reviewing your question at max effort…"
-              : "Reviewing your question…"}
+              : pendingEngine === "gemini"
+                ? "Gemini is reviewing your question…"
+                : "Reviewing your question…"}
           </p>
         )}
       </div>
@@ -256,6 +271,28 @@ export function AiDock({
               <p>
                 OpenAI receives your prompt and RF parameters. Max effort can take longer and incurs API
                 costs.
+              </p>
+            )}
+          </div>
+        )}
+        {engine === "gemini" && (
+          <div className="astra-dock-note">
+            {unavailable ? (
+              <>
+                <p>Gemini needs a Google AI Studio API key. No message has been sent.</p>
+                <div className="action-row">
+                  <button type="button" className="link-btn" onClick={configure}>
+                    Add Google key <ArrowUpRight size={14} />
+                  </button>
+                  <button type="button" className="link-btn" onClick={() => setEngine("core")}>
+                    Use Ram Antenna Core
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p>
+                Google AI Studio receives your prompt and your current RF parameters. Your key stays in this
+                browser.
               </p>
             )}
           </div>
@@ -308,7 +345,11 @@ export function AiDock({
                 ? astra
                   ? "OpenAI · Max"
                   : "Setup needed"
-                : "Cloud · Key required"}
+                : engine === "gemini"
+                  ? gemini
+                    ? "Google AI Studio"
+                    : "Setup needed"
+                  : "Cloud · Key required"}
           </span>
         </div>
       </form>
