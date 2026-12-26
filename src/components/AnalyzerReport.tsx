@@ -204,6 +204,25 @@ export default function AnalyzerReport({
         )}
         {error && <p className="error-message">{error}</p>}
       </section>
+      {/\.cst$/i.test(file.name) && !ts && (
+        <div className="panel block-panel help-copy">
+          <h2>CST project file — measured values need an export or a solver run</h2>
+          <p>
+            A .cst file is CST&apos;s binary project format: a browser cannot read solver results out of it, so
+            the numbers above are Studio model estimates, not your CST simulation.
+          </p>
+          <p>
+            <strong>Option A — export from CST (fastest):</strong> right-click the 1D result{" "}
+            <em>S-Parameters</em> (or the S1,1 curve) in CST → Export → ASCII or Touchstone (.csv / .txt /
+            .s1p), then upload that exported file here. You&apos;ll get the measured curve with its exact
+            minimum, bandwidth and VSWR from your own simulation.
+          </p>
+          <p>
+            <strong>Option B — run CST from here:</strong> use “Open in CST Studio” above to run this project
+            through the desktop bridge on your PC; the real solver curve and figures come back here.
+          </p>
+        </div>
+      )}
       {preview && (
         <section className="panel vision-card">
           <PanelHeading title="Image Review" icon={Sparkles}>
