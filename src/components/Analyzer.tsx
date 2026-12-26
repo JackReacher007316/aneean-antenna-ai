@@ -89,7 +89,7 @@ export function Analyzer({ input, design, onAsk, onWorkspace, onDesign, onTool, 
           setFiles((items) => items.map((f) => (f.key === item.key ? { ...f, ...patch } : f)));
         try {
           if (!file.size) throw Error("The file is empty.");
-          const sweep = /\.(s[123]p|csv|txt|dat)$/i.test(file.name);
+          const sweep = /\.(s\d+p|csv|txt|dat|touchstone)$/i.test(file.name);
           if (sweep && file.size > 8000000) throw Error("This sweep is too large. Use a sweep under 8 MB.");
           const res = await fetch("/api/analyze", {
             method: "POST",
@@ -137,7 +137,7 @@ export function Analyzer({ input, design, onAsk, onWorkspace, onDesign, onTool, 
         ref={input}
         hidden
         multiple
-        accept=".s1p,.s2p,.s3p,.csv,.txt,.dat,.jpg,.jpeg,.png,.webp,.bmp,.gif,.cst,.bas,.pdf,.step,.stp,.stl,.dxf,.m,.mat,.fig,.py,.ipynb,.aedt,.hfss"
+        accept=".s1p,.s2p,.s3p,.csv,.txt,.dat,.touchstone,.jpg,.jpeg,.png,.webp,.bmp,.gif,.cst,.bas,.pdf,.step,.stp,.stl,.dxf,.m,.mat,.fig,.py,.ipynb,.aedt,.hfss"
         onChange={(e) => {
           if (e.target.files) importFiles(e.target.files);
           e.target.value = "";

@@ -25,7 +25,7 @@ import {
   type ModelKeys,
 } from "./dualModels";
 import { organizeWorkspace, runAiCore, type WorkspaceSnapshot } from "./aiCore";
-import { parseCsvSweep, parseTouchstone } from "./touchstone";
+import { isTouchstoneFile, parseSweepFile } from "./touchstone";
 import { ANTENNAS, checkDesign, DEFAULT_DESIGN, typeName, type Design } from "./studio";
 
 type AnyObj = Record<string, unknown>;
@@ -475,15 +475,12 @@ async function handleApi(pathname: string, method: string, body: AnyObj, headers
     const fileSize = Math.max(0, Math.min(2147483647, Math.floor(Number(body.fileSize) || 0)));
     const data = typeof body.touchstoneText === "string" ? body.touchstoneText : "";
     if (data.length > 8000000) return json({ error: "Use a sweep under 8 MB." }, 413);
-    const network = /\.s[123]p$/i.test(fileName);
-    const csv = /\.csv$/i.test(fileName);
-    const ts = network ? parseTouchstone(data, fileName) : data ? parseCsvSweep(data) : null;
-    if (!ts && (network || csv))
+    const touchstone = isTouchstoneFile(fileName);
+    const ts = parseSweepFile(data, fileName);
+    if (!ts && data)
       return json(
         {
-          error: network
-            ? "No valid S-parameter sweep. Use a full-matrix Touchstone file with at least two frequency samples."
-            : "Expected frequency and S11 (negative dB) in the first two CSV columns, with at least two rows.",
+          error: touchstone ? "No valid S-parameter sweep found. Use a full-matrix Touchstone file (.s1p/.s2p/.s3p/.touchstone) with at least two frequency samples." : "Couldn't read the frequency + S11 columns. Use a header row (e.g. Frequency_GHz, S11_dB) or put frequency first and S11 second — dB, linear magnitude, VSWR, return loss and real/imag are auto-detected.",
         },
         422,
       );
@@ -514,7 +511,7 @@ async function handleApi(pathname: string, method: string, body: AnyObj, headers
       gain: ts ? null : model.gain,
       efficiency: ts ? null : model.efficiency,
       s11Curve: ts?.points ?? model.s11Curve,
-      realTouchstone: Boolean(network && ts),
+      realTouchstone: Boolean(touchstone && ts),
       touchstone: ts,
       model: ts ? null : model,
       geometry: ts ? null : { patchL: model.patch.L, patchW: model.patch.W, erGuess: design.dielectric },
