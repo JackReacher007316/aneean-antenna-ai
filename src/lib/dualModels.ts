@@ -8,11 +8,13 @@ export interface ModelKeys {
   kimiBaseUrl?: string; // https://api.moonshot.ai/v1 or https://api.moonshot.cn/v1
   glmModel?: string; // glm-5.3-flash
   kimiModel?: string; // kimi-k3
+  googleKey?: string; // Google AI Studio API key
+  googleModel?: string; // gemini-2.5-flash
 }
 
 export interface SingleModelResult {
   modelId: string;
-  provider: "Zhipu AI" | "Moonshot AI";
+  provider: "Zhipu AI" | "Moonshot AI" | "Google AI Studio";
   ok: boolean;
   text: string;
   latencyMs: number;
@@ -27,6 +29,7 @@ export interface ClubbedResult {
   fusionSource: "moa-llm" | "local-composer" | "single-model" | "builtin-engine";
   glm: SingleModelResult;
   kimi: SingleModelResult;
+  google?: SingleModelResult;
   mode: "clubbed" | "glm-only" | "kimi-only" | "builtin";
   totalLatencyMs: number;
 }
@@ -41,7 +44,9 @@ export function resolveKeys(k: ModelKeys = {}) {
   const kimiBaseUrl = (k.kimiBaseUrl || process.env.KIMI_BASE_URL || KIMI_DEFAULT_BASE).replace(/\/+$/, "");
   const glmModel = (k.glmModel || process.env.GLM_MODEL || "glm-5.3-flash").trim();
   const kimiModel = (k.kimiModel || process.env.KIMI_MODEL || "kimi-k3").trim();
-  return { glmKey, kimiKey, glmBaseUrl, kimiBaseUrl, glmModel, kimiModel };
+  const googleKey = (k.googleKey || process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || "").trim();
+  const googleModel = (k.googleModel || process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+  return { glmKey, kimiKey, glmBaseUrl, kimiBaseUrl, glmModel, kimiModel, googleKey, googleModel };
 }
 
 export function modelStatusEnv() {
@@ -49,12 +54,13 @@ export function modelStatusEnv() {
   return {
     glm: { configuredInEnv: Boolean(r.glmKey), model: r.glmModel, baseUrl: r.glmBaseUrl },
     kimi: { configuredInEnv: Boolean(r.kimiKey), model: r.kimiModel, baseUrl: r.kimiBaseUrl },
+    google: { configuredInEnv: Boolean(r.googleKey), model: r.googleModel },
   };
 }
 
 interface CallOpts {
   model: string;
-  provider: "Zhipu AI" | "Moonshot AI";
+  provider: "Zhipu AI" | "Moonshot AI" | "Google AI Studio";
   key: string;
   baseUrl: string;
   system: string;
@@ -170,10 +176,11 @@ export async function callKimi(k: ModelKeys, user: string, system: string, image
   }
 }
 
-export async function pingBoth(k: ModelKeys, target?: "glm" | "kimi") {
+export async function pingBoth(k: ModelKeys, target?: "glm" | "kimi" | "google") {
   const tasks: Promise<SingleModelResult>[] = [];
   if (!target || target === "glm") tasks.push(callGLM(k, "Reply with exactly: GLM online.", "You are GLM-5.3 Flash inside Ram Antenna.", 25000));
   if (!target || target === "kimi") tasks.push(callKimi(k, "Reply with exactly: Kimi online.", "You are Kimi K3 inside Ram Antenna.", undefined, 40000));
+  if (!target || target === "google") tasks.push(callGemini(k, "Reply with exactly: GEMINI_OK", "You are Gemini inside Ram Antenna.", 25000));
   const res = await Promise.all(tasks);
   return res;
 }
@@ -201,7 +208,12 @@ export async function clubbedChat(opts: {
     : callKimi(opts.keys, `${ctxLine}\n\nEngineering focus: antenna geometry, substrate/material trade-offs, radiation pattern & deep reasoning.\nUser question: ${opts.message}`,
         `${ANTENNA_SYS}\nFocus on deep physical reasoning, geometry trade-offs, directivity/gain/efficiency and design optimization.`);
 
-  const [glm, kimi] = await Promise.all([glmTask, kimiTask]);
+  const googleTask = mode !== "clubbed" || !resolveKeys(opts.keys).googleKey
+    ? Promise.resolve<SingleModelResult>({ modelId: resolveKeys(opts.keys).googleModel, provider: "Google AI Studio", ok: false, text: "", latencyMs: 0, error: "Gemini not selected or no Google AI Studio key." })
+    : callGemini(opts.keys, `${ctxLine}\n\nEngineering focus: fast Google Gemini synthesis — check the numbers (gain, S11, bandwidth, dimensions), give a concise ranked action list for this design.\nUser question: ${opts.message}`,
+        `${ANTENNA_SYS}\nYou are Gemini in Ram Antenna. Be fast, quantitative and practical; verify every number against the given context.`);
+
+  const [glm, kimi, google] = await Promise.all([glmTask, kimiTask, googleTask]);
 
   // Single-model modes: return that model's answer directly
   if (mode === "glm-only" || mode === "kimi-only") {
@@ -210,35 +222,89 @@ export async function clubbedChat(opts: {
     return {
       fusion: hasLive ? chosen.text : aiReply(opts.message, opts.context),
       fusionSource: hasLive ? "single-model" : "builtin-engine",
-      glm, kimi, mode: hasLive ? mode : "builtin", totalLatencyMs: Date.now() - t0,
+      glm, kimi, google, mode: hasLive ? mode : "builtin", totalLatencyMs: Date.now() - t0,
     };
   }
 
-  // Clubbed mode: synthesize both via MoA aggregator if any model ran live
-  if (glm.ok || kimi.ok) {
+  // Clubbed mode: synthesize via MoA aggregator if any model ran live
+  if (glm.ok || kimi.ok || google?.ok) {
     const aggregator = glm.ok
       ? await callGLM(opts.keys,
-          `User question: ${opts.message}\nContext: ${ctxLine}\n\n[GLM specialist answer]:\n${glm.text}\n\n[Kimi K3 deep-reasoning answer]:\n${kimi.ok ? kimi.text : "Kimi key not provided — rely on GLM plus your own physics knowledge."}\n\nMerge both answers above into ONE authoritative, non-repetitive antenna-engineering answer for the user. Keep the strongest quantitative numbers from both, resolve any contradictions using antenna physics, and keep it clean with concise bullets.`,
+          `User question: ${opts.message}\nContext: ${ctxLine}\n\n[GLM specialist answer]:\n${glm.text}\n\n[Kimi K3 deep-reasoning answer]:\n${kimi.ok ? kimi.text : "Kimi key not provided — rely on GLM plus your own physics knowledge."}\n\n[Gemini (Google AI Studio) answer]:\n${google?.ok ? google.text : "Gemini key not provided — ignore this section."}\n\nMerge the answers above into ONE authoritative, non-repetitive antenna-engineering answer for the user. Keep the strongest quantitative numbers from all, resolve any contradictions using antenna physics, and keep it clean with concise bullets.`,
           `${ANTENNA_SYS}\nYou are the Ram Fusion Lead combining GLM-5.3 Flash and Kimi K3 into one expert answer.`, 30000)
       : null;
     if (aggregator && aggregator.ok) {
       return {
-        fusion: aggregator.text, fusionSource: "moa-llm", glm, kimi, mode: "clubbed", totalLatencyMs: Date.now() - t0,
+        fusion: aggregator.text, fusionSource: "moa-llm", glm, kimi, google, mode: "clubbed", totalLatencyMs: Date.now() - t0,
       };
     }
     // Deterministic composition if aggregator failed
     const parts: string[] = [];
     if (glm.ok) parts.push(`GLM-5.3 Flash analysis:\n${glm.text}`);
     if (kimi.ok) parts.push(`Kimi K3 deep analysis:\n${kimi.text}`);
-    if (glm.ok && kimi.ok) parts.push(`Combined recommendation: apply the impedance/geometry changes above, then verify the resulting S11 and farfield pattern in MATLAB using the MATLAB Link tab.`);
-    return { fusion: parts.join("\n\n"), fusionSource: "local-composer", glm, kimi, mode: "clubbed", totalLatencyMs: Date.now() - t0 };
+    if (google?.ok) parts.push(`Gemini (Google AI Studio) analysis:\n${google.text}`);
+    if ((glm.ok && kimi.ok) || google?.ok) parts.push(`Combined recommendation: apply the impedance/geometry changes above, then verify the resulting S11 and farfield pattern in MATLAB using the MATLAB Link tab.`);
+    return { fusion: parts.join("\n\n"), fusionSource: "local-composer", glm, kimi, google, mode: "clubbed", totalLatencyMs: Date.now() - t0 };
   }
 
   // Neither model configured: never break — use the built-in RF physics engine
   return {
     fusion: aiReply(opts.message, opts.context),
-    fusionSource: "builtin-engine", glm, kimi, mode: "builtin", totalLatencyMs: Date.now() - t0,
+    fusionSource: "builtin-engine", glm, kimi, google, mode: "builtin", totalLatencyMs: Date.now() - t0,
   };
+}
+
+/* ---------------- Google AI Studio (Gemini) ---------------- */
+async function geminiGenerate(key: string, model: string, user: string, system: string, timeoutMs: number) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
+        generationConfig: { temperature: 0.3, maxOutputTokens: 1800 },
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+    },
+  );
+  const raw = await res.text();
+  let data: any = null;
+  try { data = JSON.parse(raw); } catch {}
+  if (!res.ok) {
+    const msg = data?.error?.message || raw.slice(0, 260);
+    const err: any = new Error(`HTTP ${res.status}: ${msg}`);
+    err.httpStatus = res.status;
+    throw err;
+  }
+  const parts = (data?.candidates?.[0]?.content?.parts || []) as { text?: string }[];
+  const text = parts.map((p) => p.text || "").join("\n").trim();
+  if (!text) throw new Error("Gemini returned an empty completion");
+  return { text, tokens: data?.usageMetadata?.totalTokenCount as number | undefined };
+}
+
+export async function callGemini(k: ModelKeys, user: string, system: string, timeoutMs = 45000): Promise<SingleModelResult> {
+  const r = resolveKeys(k);
+  const t0 = Date.now();
+  const base = { modelId: r.googleModel, provider: "Google AI Studio" as const };
+  if (!r.googleKey) {
+    return { ...base, ok: false, text: "", latencyMs: 0, status: "missing_key", error: "Add a Google AI Studio API key (Gemini) or set GOOGLE_API_KEY in .env." };
+  }
+  const tryModels = [r.googleModel, "gemini-2.5-flash"].filter((m, i, a) => a.indexOf(m) === i);
+  let lastErr = "";
+  for (let i = 0; i < tryModels.length; i++) {
+    try {
+      const out = await geminiGenerate(r.googleKey, tryModels[i], user, system, timeoutMs);
+      return { modelId: tryModels[i], provider: "Google AI Studio", ok: true, text: out.text, latencyMs: Date.now() - t0, tokens: out.tokens, status: "live" };
+    } catch (e: any) {
+      lastErr = e?.name === "TimeoutError" ? "Timed out" : String(e?.message || e);
+      const retryable = /404|not found|not supported|model/i.test(lastErr);
+      if (!retryable || i === tryModels.length - 1) break;
+    }
+  }
+  return { ...base, ok: false, text: "", latencyMs: Date.now() - t0, status: "error", error: lastErr };
 }
 
 export interface ModelVisionInsight {
