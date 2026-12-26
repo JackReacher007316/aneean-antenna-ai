@@ -17,7 +17,7 @@ import {
 import type { Tool, WorkspaceUpload } from "@/app/page";
 import Image from "next/image";
 import type { Design, Results } from "@/lib/studio";
-import { responseCsv } from "@/lib/exports";
+import { refreshReferenceReport, responseCsv } from "@/lib/exports";
 import { simulateDesign } from "@/lib/antenna";
 import AnalyzerReport, { type Report } from "./AnalyzerReport";
 import { PageHeading } from "./ui";
@@ -55,20 +55,13 @@ export function Analyzer({ input, design, onAsk, onWorkspace, onDesign, onTool, 
   useEffect(() => {
     onWorkspace({
       files: files.map(({ file }) => ({ name: file.name, size: file.size, type: file.type })),
-      analyses: files.flatMap(({ report }) =>
-        report
-          ? [
-              {
-                id: report.id,
-                fileName: report.fileName,
-                detectedFreqGhz: report.detectedFreq,
-                s11Db: report.s11,
-              },
-            ]
-          : [],
-      ),
+      analyses: files.flatMap(({ report }) => {
+        if (!report) return [];
+        const r = refreshReferenceReport(report, design);
+        return [{ id: r.id, fileName: r.fileName, detectedFreqGhz: r.detectedFreq, s11Db: r.s11 }];
+      }),
     });
-  }, [files, onWorkspace]);
+  }, [files, onWorkspace, design]);
   const importFiles = useCallback(
     async (list: FileList | File[], sample = false) => {
       if (!list.length) return;
@@ -246,7 +239,7 @@ export function Analyzer({ input, design, onAsk, onWorkspace, onDesign, onTool, 
                 preview={active.preview}
                 sample={!!active.sample}
                 onAsk={onAsk}
-                report={active.report}
+                report={refreshReferenceReport(active.report, design)}
                 onDesign={onDesign}
                 onTool={onTool}
                 onModels={onModels}
