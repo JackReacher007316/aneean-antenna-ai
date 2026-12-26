@@ -219,6 +219,17 @@ img {
   align-self: flex-start;
   margin-top: 5px;
 }
+.build-tag {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #9fb3c8;
+  border: 1px solid #26313f;
+  border-radius: 999px;
+  padding: 1px 6px;
+  align-self: center;
+  margin-left: 2px;
+}
 .nav-links {
   align-self: stretch;
   gap: clamp(21px, 2.12vw, 38px);
