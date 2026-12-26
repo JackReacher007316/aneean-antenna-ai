@@ -205,7 +205,7 @@ export function Analyzer({ input, design, onAsk, onWorkspace, onDesign, onTool, 
                             : f.report?.source === "sweep"
                               ? "Sweep"
                               : f.report
-                                ? "Reference"
+                                ? (/\.(cst|bas)$/i.test(f.file.name) ? "CST project" : "Reference")
                                 : "Importing"}
                       </small>
                     </span>
