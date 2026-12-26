@@ -405,9 +405,9 @@ function cacheClearHandle(headers: Headers): Response {
   });
 }
 
-async function downloadKitHandle(pathname: string): Promise<Response> {
-  const prefix = pathname.slice(0, pathname.indexOf("/api/"));
-  const res = await fetch(`${prefix}/downloads/Ram_OptionA_Kit.zip`);
+async function downloadKitHandle(): Promise<Response> {
+  const zipUrl = new URL("downloads/Ram_OptionA_Kit.zip", window.location.href).href;
+  const res = await fetch(zipUrl);
   if (!res.ok) return json({ error: "Desktop kit is not available on this deployment." }, 404);
   const blob = await res.blob();
   return new Response(blob, {
@@ -557,7 +557,7 @@ async function handleApi(pathname: string, method: string, body: AnyObj, headers
   if (pathname.endsWith("/api/models/vision")) return modelsVisionHandle(body);
   if (pathname.endsWith("/api/ai-core")) return aiCoreHandle(method, body);
   if (pathname.endsWith("/api/cache/clear")) return cacheClearHandle(headers);
-  if (pathname.endsWith("/api/download-kit")) return downloadKitHandle(pathname);
+  if (pathname.endsWith("/api/download-kit")) return downloadKitHandle();
   if (pathname.endsWith("/api/models/astra")) return astraHandle(method, body);
   if (pathname.endsWith("/api/models")) return modelsHandle(body, headers);
   return null;

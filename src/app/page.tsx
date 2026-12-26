@@ -192,7 +192,8 @@ export default function Home() {
       setToolsMounted(true);
     }
     const suffix = destination === "integrations" && section !== "bridge" ? `&tool=${section}` : "";
-    const href = destination === "studio" ? "/" : `/?tab=${destination}${suffix}`;
+    const path = location.pathname;
+    const href = destination === "studio" ? path : `${path}?tab=${destination}${suffix}`;
     if (location.pathname + location.search !== href) history.pushState(null, "", href);
     window.scrollTo({ top: 0, behavior: "instant" });
   }, []);
