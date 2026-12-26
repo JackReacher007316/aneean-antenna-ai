@@ -49,9 +49,14 @@ export function simulateDesign(input: DesignInput) {
   const round = (x: number, n = 3) => Number(x.toFixed(n));
   const isPrinted = ["Array", "Custom", "Patch", "Spiral", "Vivaldi"].includes(type);
   const normH = isPrinted ? Math.max(0.42, Math.min(1.8, (((h / 1.5) * f0) / 4.8) ** 0.32)) : 1;
+  // Losses grow with frequency and electrical thickness (dielectric loss
+  // rises with normH; conductor loss with sqrt(f) and thin substrates), so
+  // efficiency/gain visibly track frequency, substrate and thickness.
+  const fNorm = Math.sqrt(Math.max(f0, 0.01) / 4.8);
+  const dielLoss = material.loss * (isPrinted ? 10 : 1) * normH * (0.75 + 0.25 * fNorm);
+  const condLoss = 0.01 * fNorm * Math.pow(1.5 / Math.max(h, 0.1), 0.35) * (isPrinted ? 1 : 0.4);
   const etaRad =
-    (type === "Array" ? 0.931 : 0.961) *
-    Math.exp(-material.loss * (isPrinted ? 10 : 1) - 0.004 * Math.sqrt(f0));
+    (type === "Array" ? 0.931 : 0.961) * Math.exp(-dielLoss - condLoss - 0.004 * Math.sqrt(f0));
   const efficiency = round(etaRad, 4);
   const gain = round(directivity + 10 * Math.log10(efficiency), 2);
   const bandwidthGhz = round(f0 * fractional * normH * (isPrinted ? (2.2 / er) ** 0.25 : 1), 5);
@@ -65,12 +70,16 @@ export function simulateDesign(input: DesignInput) {
     CPW: 0.079,
     Waveguide: 0.063,
   };
-  const rho = Math.min(
-    0.24,
+  // Match depth degrades as electrical thickness moves off the design point
+  // (normH = 1): min S11/VSWR therefore respond to frequency and thickness.
+  const rhoBase =
     (feedReflection[input.feedType] ?? 0.068) +
-      (isPrinted ? material.loss + 0.012 * Math.abs(1 - normH) : 0.025) +
-      (input.polarization === "Linear" ? 0 : 0.008),
-  );
+    (isPrinted ? material.loss : 0.025) +
+    (input.polarization === "Linear" ? 0 : 0.008);
+  const detune = isPrinted
+    ? 0.09 * Math.abs(normH - 1)
+    : 0.015 * Math.abs(Math.log2(Math.max(f0, 0.01) / 4.8));
+  const rho = Math.min(0.24, Math.hypot(rhoBase, detune));
   const halfSpan = Math.min(f0 * 0.92, Math.max(f0 * 0.1, 3.3 * bandwidthGhz));
   const s11Curve = Array.from({ length: 241 }, (_, i) => {
     const offset = ((i - 120) * halfSpan) / 120;
