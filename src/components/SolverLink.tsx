@@ -444,7 +444,7 @@ export function LinkContent({
                 <div>
                   {pairError}
                   {pairError.includes("embedded") && (
-                    <a className="link-btn" href="/?tab=integrations" target="_blank" rel="noreferrer">
+                    <a className="link-btn" href="?tab=integrations" target="_blank" rel="noreferrer">
                       Open in a new tab
                       <ArrowUpRight size={14} />
                     </a>

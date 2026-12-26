@@ -109,7 +109,7 @@ export function WorkspaceBar({
             onClick={() => navigate("studio")}
             aria-label="Ram Antenna home"
           >
-            <Image priority unoptimized alt="" src="/ram.svg" width={36} height={36} />
+            <Image priority unoptimized alt="" src="ram.svg" width={36} height={36} />
             <span className="wordmark-name">Ram Antenna</span>
             <span className="wordmark-aps">AP-S</span>
           </button>
@@ -152,14 +152,9 @@ export function WorkspaceBar({
                         .join("")}
                     </span>
                   ) : (
-                    <Image
-                      unoptimized
-                      className="avatar"
-                      src="/profile.jpg"
-                      alt="Workspace profile"
-                      width={34}
-                      height={34}
-                    />
+                    <span className="avatar" aria-hidden="true">
+                      R
+                    </span>
                   )}
                   <ChevronDown size={15} />
                 </>
