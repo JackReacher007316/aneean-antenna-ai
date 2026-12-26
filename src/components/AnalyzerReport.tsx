@@ -152,8 +152,11 @@ export default function AnalyzerReport({
         ) : (
           <p>
             {r.antennaType} at {ghz(d.frequencyGhz)} GHz · {d.substrate}.{" "}
-            {r.typeHint || r.freqHint ? "Based on filename hints and" : "Based on"} the current Studio setup.
-            The graphs below are estimates, not measurements from this {preview ? "image" : "file"}.
+            {r.typeHint || r.freqHint ? "Based on filename hints and" : "Based on"} your current Studio setup —{" "}
+            <strong>this preview updates live</strong> when you change frequency, substrate or antenna type in
+            Studio. The graphs are model estimates, not measurements from this {preview ? "image" : "file"}: a
+            photo contains no S11 data. For measured values from your own design, upload a sweep exported from
+            CST / HFSS / a VNA (CSV or Touchstone).
           </p>
         )}
         <div className="action-row">

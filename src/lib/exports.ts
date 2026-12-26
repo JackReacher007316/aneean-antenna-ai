@@ -1,5 +1,6 @@
+import { simulateDesign } from "./antenna";
 import { fieldCut } from "./radiation";
-import type { Results } from "./studio";
+import { typeName, type Design, type Results } from "./studio";
 
 export function responseCsv(r: Results) {
   return [
@@ -73,4 +74,44 @@ ax.set_title('Estimated gain (dBi), ${result.resonantFreq} GHz')
 fig.savefig('novaa_pattern.png', dpi=160)
 plt.show()
 `;
+}
+
+/**
+ * Reference (non-sweep) reports are model previews of the CURRENT Studio
+ * design, so they must follow it live: when the designer changes frequency,
+ * substrate, thickness, feed or polarization, an already-uploaded image/file
+ * report re-derives from the new design instead of staying frozen at upload
+ * time. Filename hints (frequency/type detected at upload) still win where
+ * present. Sweep reports are measurements from the file itself and are
+ * returned unchanged.
+ */
+export function refreshReferenceReport<
+  R extends {
+    source: string;
+    freqHint?: number;
+    design: Design;
+    antennaType: string;
+    model?: Results | null;
+    detectedFreq?: number;
+    s11?: number;
+    vswr?: number;
+    bandwidthGhz?: number;
+  },
+>(report: R, design: Design): R {
+  if (report.source !== "reference") return report;
+  const d: Design = { ...design, antennaType: report.design.antennaType, name: report.design.name };
+  if (report.freqHint && report.freqHint >= 0.1 && report.freqHint <= 40) {
+    d.frequencyGhz = report.freqHint;
+  }
+  const model = simulateDesign(d);
+  return {
+    ...report,
+    design: d,
+    model,
+    detectedFreq: d.frequencyGhz,
+    s11: model.s11,
+    vswr: model.vswr,
+    bandwidthGhz: model.bandwidthGhz,
+    antennaType: typeName(d.antennaType),
+  };
 }
